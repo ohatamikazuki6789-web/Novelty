@@ -68,22 +68,12 @@ export function ReaderSettingsPage() {
         <ListGroup title="レイアウト">
           <SwitchRow
             title="スクロールで次の話へ"
-            subtitle="横書きで下にスクロールして話を読み進めます"
+            subtitle="横書きで下にスクロールして読み進めます。話の終わりで止まり、強く引っ張ると次の話へ進みます"
             checked={s().isContinuousScroll}
             onChange={({ checked }) => {
               void updateSetting("isContinuousScroll", checked);
             }}
           />
-          {s().isContinuousScroll ? (
-            <SwitchRow
-              title="話ごとに区切る"
-              subtitle="話の終わりで止まり、強く引っ張ると次の話へ進みます。オフにすると地続きに表示されます"
-              checked={s().isEpisodeSnap}
-              onChange={({ checked }) => {
-                void updateSetting("isEpisodeSnap", checked);
-              }}
-            />
-          ) : null}
           <SwitchRow
             title="縦書き"
             checked={s().isVertical}

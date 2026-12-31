@@ -16,10 +16,9 @@ export interface Settings {
   isVertical: boolean;
   isIncognito: boolean;
   isPageFlip: boolean;
-  /** Scrolling down goes on into the next episode, set horizontally. */
+  /** Scrolling down goes on into the next episode, set horizontally. Episodes are parted:
+      a strong pull at the end of one goes on to the next, instead of running into it. */
   isContinuousScroll: boolean;
-  /** Episodes are parted: a strong pull at the end goes on to the next, instead of running into it. */
-  isEpisodeSnap: boolean;
   readerFont: "mincho" | "gothic";
   readerBackground: "system" | "white" | "black" | "kinari";
   isRubyEnabled: boolean;

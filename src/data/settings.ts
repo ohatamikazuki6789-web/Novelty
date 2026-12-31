@@ -11,7 +11,6 @@ export const DEFAULT_SETTINGS: Settings = {
   isIncognito: false,
   isPageFlip: false,
   isContinuousScroll: true,
-  isEpisodeSnap: true,
   readerFont: "mincho",
   readerBackground: "system",
   isRubyEnabled: true,

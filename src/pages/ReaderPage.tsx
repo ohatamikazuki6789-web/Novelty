@@ -199,13 +199,17 @@ export function ReaderPage(props: {
     }
     episode.set(target);
     announce(titleOf(target));
-    if (blocks.has(target)) flowScroll?.scrollTo({ y: yOf(target), animated: !reduceMotion() });
+    if (blocks.has(target))
+      flowScroll?.scrollTo({
+        y: Math.max(0, yOf(target) - clearance()),
+        animated: !reduceMotion(),
+      });
   };
 
   /** Scrolling down goes on into the next episode: a column of them, set horizontally. */
   const flow = () => settings().isContinuousScroll && !sr();
-  /** Parted episodes: the scroll stops at the end of one, and a strong pull goes on. */
-  const snap = () => flow() && settings().isEpisodeSnap;
+  /** Episodes are always parted: the scroll stops at the end of one, and a strong pull goes on. */
+  const snap = () => flow();
   let pendingAtEnd = false;
   /** A parted-episode change is flowing: no second pull until it settles. */
   let transitioning = false;
@@ -245,15 +249,15 @@ export function ReaderPage(props: {
       }, 700);
     };
     if (!atEnd) {
-      // Next: join it below and flow across the band to its head.
-      const targetY = headHeight() + (blocks.get(from)?.height ?? 0);
+      // Next: join it below and flow across the band to its head, clear of the top bar.
+      const targetY = Math.max(0, headHeight() + (blocks.get(from)?.height ?? 0) - clearance());
       range.set([from, target]);
       const flowOn = () =>
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: targetY, animated: true }));
       // Flow once the next episode is laid out, or the scroll stops short of it.
       if (blocks.has(target)) flowOn();
       else pendingNextFlow = flowOn;
-      settle(headHeight());
+      settle(Math.max(0, headHeight() - clearance()));
     } else {
       // Previous: join it above; once laid out, flow back up to its end.
       prepending = target;
@@ -273,6 +277,9 @@ export function ReaderPage(props: {
   const range = signal<number[]>([props.episode]);
   /** The measured height of the way-back band: its content is taller than a fixed room. */
   const headHeight = signal(FLOW_HEAD);
+  /** The measured height of the top bar: an episode arrived at starts below it, not under it. */
+  const barHeight = signal(0);
+  const clearance = () => barHeight() || tops().most + space.md * 2 + space.xl + space.md;
   /** How far the whole column (body and edge band together) is pulled, with resistance. */
   const pullStretch = signal(0);
   const blocks = new Map<number, { height: number }>();
@@ -715,6 +722,9 @@ export function ReaderPage(props: {
         <If when={!sr()}>
           <View
             style={[over(tops().most), readerBar(paperBg()), slid(bar())]}
+            onLayout={({ bounds }) => {
+              if (bounds.size.height !== barHeight()) barHeight.set(bounds.size.height);
+            }}
             accessibilityElementsHidden={!bar()}
             importantForAccessibility={bar() ? "auto" : "no-hide-descendants"}
           >
@@ -734,11 +744,13 @@ export function ReaderPage(props: {
                       readerGround(paperBg()),
                       {
                         flexDirection: "row",
-                        alignItems: "baseline",
+                        // Centered on the icons' line: baseline left the pair floating above it,
+                        // and taller than the 48dp buttons beside it.
+                        alignItems: "center",
                         gap: space.xs,
                         paddingLeft: space.sm,
                         paddingRight: space.sm,
-                        minHeight: space.xl * 2,
+                        height: space.xl + space.md,
                         justifyContent: "center",
                       },
                     ]}
