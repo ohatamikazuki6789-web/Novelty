@@ -133,5 +133,9 @@ export const episodeBand = () =>
 export const readerPaper = (hex: string) => look({ flex: 1, backgroundColor: hex });
 export const siteColor = (source: string) => token(source);
 
+/** A band / bar on the reader's paper color. */
+export const readerGround = (bg: string) =>
+  look({ alignSelf: "stretch", width: "100%", backgroundColor: bg });
+export const readerBar = (bg: string) => look({ backgroundColor: bg });
 export const readerColors = (name: string): { bg: string; ink: string } | null =>
   name === "system" ? null : { bg: token(`reader-${name}`), ink: token(`reader-${name}-ink`) };

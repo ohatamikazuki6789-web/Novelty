@@ -97,7 +97,11 @@ export function NovelTile(props: {
                 .join("　")}
             </Txt>
             <Txt kind="small" tone="muted" lines={1}>
-              {[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
+              {[
+                data.serialLabel(props.novel),
+                data.charsLabel(props.novel),
+                data.updatedLabel(props.novel),
+              ]
                 .filter((part) => part)
                 .join(" ・ ")}
             </Txt>

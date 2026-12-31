@@ -164,6 +164,14 @@ pub fn accent() -> AdaptiveColor {
 pub fn on_accent() -> AdaptiveColor {
     hsla(0.0, 0.0, 1.0, 1.0).into()
 }
+/// Ink on the reader's white / kinari paper, whatever the app theme.
+pub fn reader_ink() -> AdaptiveColor {
+    hsla(0.56, 0.25, 0.13, 1.0).into()
+}
+/// Ink on the reader's black paper, whatever the app theme.
+pub fn reader_paper_ink() -> AdaptiveColor {
+    hsla(0.11, 0.38, 0.96, 1.0).into()
+}
 /// Lies between the page and what opens over it.
 pub fn scrim(s: StyleRefinement) -> StyleRefinement {
     s.bg(hsla(0.0, 0.0, 0.0, 0.5))

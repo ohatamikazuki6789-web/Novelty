@@ -135,10 +135,15 @@ export function DetailPage(props: {
   const storyExpanded = signal(false);
   const offline = () => settings().isOfflineMode;
   /** The title comes in alone, while the page below is still seen: nothing shows through the rest. */
+  /** The page slides in from the bottom right; no title flies over from the list. */
   const rest = createMotion({
-    enter: { keyframes: [{ opacity: 0 }, { opacity: 1 }] },
-    delay: 120,
-    duration: duration.instant,
+    enter: {
+      keyframes: [
+        { opacity: 0, translate: [64, 96] },
+        { opacity: 1, translate: [0, 0] },
+      ],
+    },
+    duration: 260,
   });
 
   const refresh = computed(async () => {
@@ -376,6 +381,7 @@ export function DetailPage(props: {
             isShort() ? "" : `全${totalEpisodes()}話`,
             data.genreName(n.source, n.genreId),
             data.metaText(n),
+            data.charsLabel(n),
             refreshPending() ? "更新中…" : "",
           ]
             .filter((part) => part && part !== "不明")
@@ -515,7 +521,6 @@ export function DetailPage(props: {
         </View>
       }
       headerRight={headerRight()}
-      shared
     >
       <If when={detailError() !== null}>
         <EmptyState
@@ -555,22 +560,22 @@ export function DetailPage(props: {
                 {/* There from the first frame, before the page has loaded: the title lands here. */}
                 <View
                   testID={titleKey(props, props.place)}
-                  sharedBounds={titleKey(props, props.place)}
+                  style={{ opacity: rest.opacity, translate: rest.translate }}
                 >
                   <Txt kind="headline" lines={5}>
                     {title()}
                   </Txt>
                 </View>
-                <View style={{ opacity: rest.opacity }}>{byline()}</View>
+                <View style={{ opacity: rest.opacity, translate: rest.translate }}>{byline()}</View>
               </Inset>
               <View style={divider()} />
-              <View style={{ opacity: rest.opacity }}>
+              <View style={{ opacity: rest.opacity, translate: rest.translate }}>
                 {notices()}
                 {body()}
               </View>
               {initialLoading() ? <Loading /> : null}
               {ready() && !isShort() ? (
-                <View style={{ opacity: rest.opacity }}>
+                <View style={{ opacity: rest.opacity, translate: rest.translate }}>
                   <SectionHeader title="目次">
                     {unread() > 0 ? (
                       <Txt kind="small" tone="accent" strong>
@@ -610,7 +615,7 @@ export function DetailPage(props: {
           }
         >
           {(e) => (
-            <View style={{ opacity: rest.opacity }}>
+            <View style={{ opacity: rest.opacity, translate: rest.translate }}>
               <EpisodeEntry
                 episode={e()}
                 sharedKey={episodeKey(props, e().index)}

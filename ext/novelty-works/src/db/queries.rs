@@ -16,7 +16,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   l.added_at as added_at, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
@@ -35,7 +35,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   l.added_at as added_at, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
@@ -57,7 +57,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   h.last_episode_id as last_episode_id, h.viewed_at as viewed_at, h.updated_at as updated_at
 from reading_history h
@@ -75,7 +75,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private
 from novels n where n.source = :source::text and n.work_id = :work_id::text
 ")]
@@ -107,7 +107,7 @@ insert into novels (
   source, work_id, title, writer, user_id, story, novel_type, \"end\", genre_id,
   isr15, isbl, isgl, iszankoku, istensei, istenni, keyword, global_point, fav,
   review_count, rate_count, all_point, point_count, daily_point, weekly_point,
-  monthly_point, quarter_point, yearly_point, general_all_no, novel_updated_at,
+  monthly_point, quarter_point, yearly_point, general_all_no, total_chars, novel_updated_at,
   cached_at, is_private
 ) values (
   :source::text, :work_id::text, :title::nullable(text), :writer::nullable(text),
@@ -118,7 +118,7 @@ insert into novels (
   :global_point::nullable(integer), :fav::nullable(integer), :review_count::nullable(integer),
   :rate_count::nullable(integer), :all_point::nullable(integer), :point_count::nullable(integer),
   :daily_point::nullable(integer), :weekly_point::nullable(integer), :monthly_point::nullable(integer),
-  :quarter_point::nullable(integer), :yearly_point::nullable(integer), :general_all_no::nullable(integer),
+  :quarter_point::nullable(integer), :yearly_point::nullable(integer), :general_all_no::nullable(integer), :total_chars::nullable(integer),
   :novel_updated_at::nullable(text), :cached_at::nullable(integer), :is_private::integer
 )
 on conflict(source, work_id) do update set
@@ -132,6 +132,7 @@ on conflict(source, work_id) do update set
   daily_point = excluded.daily_point, weekly_point = excluded.weekly_point,
   monthly_point = excluded.monthly_point, quarter_point = excluded.quarter_point,
   yearly_point = excluded.yearly_point, general_all_no = excluded.general_all_no,
+  total_chars = coalesce(excluded.total_chars, novels.total_chars),
   novel_updated_at = excluded.novel_updated_at, cached_at = excluded.cached_at,
   is_private = excluded.is_private
 ")]
@@ -250,7 +251,7 @@ pub mod stats_row {}
 select e.source as source, e.work_id as work_id,
   cast(count(*) as integer) as success_count,
   n.title as title, n.writer as writer, n.novel_type as novel_type, n.\"end\" as \"end\",
-  n.genre_id as genre_id, n.all_point as all_point, n.general_all_no as general_all_no
+  n.genre_id as genre_id, n.all_point as all_point, n.general_all_no as general_all_no, n.total_chars as total_chars
 from episode_contents e
 join novels n on e.source = n.source and e.work_id = n.work_id
 where e.content is not null and e.content not in ('[]', '{\"txt\":\"\",\"rb\":[]}')
@@ -403,6 +404,7 @@ pub async fn upsert_novel(novel_json: &str) -> Result<(), String> {
         quarter_point: value_as_i64(&novel, "quarterPoint"),
         yearly_point: value_as_i64(&novel, "yearlyPoint"),
         general_all_no: value_as_i64(&novel, "generalAllNo"),
+        total_chars: value_as_i64(&novel, "totalChars"),
         novel_updated_at: novel_updated_at.as_deref(),
         cached_at: value_as_i64(&novel, "cachedAt"),
         is_private: value_as_i64(&novel, "isPrivate").unwrap_or(0),
@@ -652,6 +654,7 @@ pub async fn download_summaries(status: i64) -> Result<String, String> {
             "genreId": row.genre_id,
             "allPoint": row.all_point,
             "generalAllNo": row.general_all_no,
+            "totalChars": row.total_chars,
         });
         out.push(json!({
             "source": row.source,

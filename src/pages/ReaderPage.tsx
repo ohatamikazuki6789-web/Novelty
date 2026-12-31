@@ -23,6 +23,9 @@ import {
   Inset,
   type Layout,
   over,
+  readerBar,
+  readerColors,
+  readerGround,
   row,
   screen,
   Scroll,
@@ -211,15 +214,34 @@ export function ReaderPage(props: {
     restored = true;
     want(target);
     if (target < lastEpisode()) want(target + 1);
+    slideIn(!atEnd);
     episode.set(target);
     announce(titleOf(target));
     if (!atEnd) flowScroll?.scrollTo({ y: 0, animated: false });
   };
   const range = signal<number[]>([props.episode]);
+  /** The measured height of the way-back band: its content is taller than a fixed room. */
+  const headHeight = signal(FLOW_HEAD);
+  /** Entering slide for a parted episode change: from below going on, from above going back. */
+  const enterY = signal(0);
+  const enterOpacity = signal(1);
+  /** How far the edge band is stretched by the pull, with resistance: it springs back. */
+  const pullStretch = signal(0);
+  let slideTimer: ReturnType<typeof setTimeout> | undefined;
+  const slideIn = (forward: boolean) => {
+    if (reduceMotion()) return;
+    clearTimeout(slideTimer);
+    enterY.set(forward ? 72 : -72);
+    enterOpacity.set(0);
+    slideTimer = setTimeout(() => {
+      enterY.set(0);
+      enterOpacity.set(1);
+    }, 30);
+  };
   const blocks = new Map<number, { height: number }>();
   /** Where a block starts: the heights of those before it (the button above shifts all alike). */
   const yOf = (index: number) =>
-    FLOW_HEAD +
+    headHeight() +
     range()
       .slice(0, range().indexOf(index))
       .reduce((sum, before) => sum + (blocks.get(before)?.height ?? 0), 0);
@@ -306,7 +328,7 @@ export function ReaderPage(props: {
   const pull = (pageY: number) => {
     if (!snap() || pulled) return;
     const view = room().height;
-    const bottom = FLOW_HEAD + (blocks.get(episode())?.height ?? 0);
+    const bottom = headHeight() + (blocks.get(episode())?.height ?? 0);
     const maxOffset = Math.max(0, bottom - view);
     const atEnd = flowOffset >= maxOffset - 4;
     const atHead = flowOffset <= 4;
@@ -319,6 +341,8 @@ export function ReaderPage(props: {
       return;
     }
     const dy = pageY - edgeY;
+    // Elastic resistance: the band follows at a third of the finger, capped.
+    pullStretch.set(Math.max(-72, Math.min(72, dy / 3)));
     if (atEnd && dy < -PULL && canNext()) {
       pulled = true;
       goEpisode(episode() + 1, false);
@@ -375,6 +399,14 @@ export function ReaderPage(props: {
     }
   };
   const workTitle = () => novel()?.title ?? props.workId;
+  const paper = () => readerColors(settings().readerBackground);
+  const paperBg = () => paper()?.bg ?? color.bg();
+  const inkTone = (): "readerInk" | "readerPaperInk" | "default" => {
+    if (settings().readerBackground === "black") return "readerPaperInk";
+    if (paper()) return "readerInk";
+    return "default";
+  };
+  const mutedTone = () => (paper() ? inkTone() : "muted");
   const tocTone = (index: number): "accent" | "muted" | "default" => {
     if (index === episode()) return "accent";
     return index < episode() ? "muted" : "default";
@@ -435,6 +467,7 @@ export function ReaderPage(props: {
           touch = { x: e.pageX, y: e.pageY, moved: false };
           pulled = false;
           edgeY = null;
+          pullStretch.set(0);
         }}
         onTouchMoveCapture={(e) => {
           if (Math.hypot(e.pageX - touch.x, e.pageY - touch.y) > 8) touch.moved = true;
@@ -446,21 +479,47 @@ export function ReaderPage(props: {
             ref={(it: ScrollRef) => {
               flowScroll = it;
             }}
-            style={flex1}
+            style={[
+              flex1,
+              readerBar(paperBg()),
+              {
+                opacity: enterOpacity(),
+                translate: [0, enterY()],
+                transitionProperty: "transform, opacity",
+                transitionDuration: reduceMotion() ? 0 : 420,
+                transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+              },
+            ]}
             onLayout={({ bounds: { size } }) => {
               if (size.width !== room().width || size.height !== room().height) room.set(size);
             }}
             onScroll={(e) => flowScrolled(e.offset.y)}
           >
-            <View style={{ height: FLOW_HEAD }}>
+            <View
+              style={readerGround(paperBg())}
+              onLayout={({ bounds }) => {
+                if (bounds.size.height !== headHeight()) headHeight.set(bounds.size.height);
+              }}
+            >
               <If when={(range()[0] ?? 1) > 1}>
-                <View style={episodeBand()}>
+                <View
+                  style={[
+                    episodeBand(),
+                    readerGround(paperBg()),
+                    {
+                      translate: [0, Math.max(0, pullStretch())],
+                      transitionProperty: "transform",
+                      transitionDuration: pullStretch() === 0 ? 320 : 0,
+                      transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+                    },
+                  ]}
+                >
                   <Inset>
                     <Txt kind="small" tone="accent" strong>
                       前のエピソード ↑
                     </Txt>
                     <If when={snap()}>
-                      <Txt tone="muted">強く下に引っ張ると前の話へ戻ります</Txt>
+                      <Txt tone={mutedTone()}>強く下に引っ張ると前の話へ戻ります</Txt>
                     </If>
                     <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
                   </Inset>
@@ -470,7 +529,7 @@ export function ReaderPage(props: {
             <Each of={range()} key={(index) => index}>
               {(index) => (
                 <View
-                  style={{ alignSelf: "stretch", width: "100%" }}
+                  style={[{ alignSelf: "stretch", width: "100%" }, readerGround(paperBg())]}
                   onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}
                 >
                   <View style={{ height: space.xl * 3 }} />
@@ -491,13 +550,13 @@ export function ReaderPage(props: {
                       }}
                     />
                     <If when={index() === 1}>
-                      <Txt role="header" accessibilityLevel={1} kind="headline">
+                      <Txt role="header" accessibilityLevel={1} kind="headline" tone={inkTone()}>
                         {workTitle()}
                       </Txt>
-                      <Txt tone="muted">{novel()?.writer ?? ""}</Txt>
+                      <Txt tone={mutedTone()}>{novel()?.writer ?? ""}</Txt>
                       <View style={{ height: space.xl * 2 }} />
                     </If>
-                    <Txt role="header" accessibilityLevel={2} kind="title">
+                    <Txt role="header" accessibilityLevel={2} kind="title" tone={inkTone()}>
                       {titleOf(index())}
                     </Txt>
                   </View>
@@ -520,14 +579,27 @@ export function ReaderPage(props: {
                     flow
                   />
                   <If when={index() < lastEpisode()}>
-                    <View style={episodeBand()}>
+                    <View
+                      style={[
+                        episodeBand(),
+                        readerGround(paperBg()),
+                        {
+                          translate: [0, Math.min(0, pullStretch())],
+                          transitionProperty: "transform",
+                          transitionDuration: pullStretch() === 0 ? 320 : 0,
+                          transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+                        },
+                      ]}
+                    >
                       <Inset>
                         <Txt kind="small" tone="accent" strong>
                           次のエピソード ↓
                         </Txt>
-                        <Txt kind="title">{titleOf(index() + 1)}</Txt>
+                        <Txt kind="title" tone={inkTone()}>
+                          {titleOf(index() + 1)}
+                        </Txt>
                         <If when={snap()}>
-                          <Txt tone="muted">強く上に引っ張ると次の話へ進みます</Txt>
+                          <Txt tone={mutedTone()}>強く上に引っ張ると次の話へ進みます</Txt>
                           <Button
                             label="次の話へ"
                             variant="secondary"
@@ -582,7 +654,7 @@ export function ReaderPage(props: {
         </If>
         <If when={!sr()}>
           <View
-            style={[over(tops().most), slid(bar())]}
+            style={[over(tops().most), readerBar(paperBg()), slid(bar())]}
             accessibilityElementsHidden={!bar()}
             importantForAccessibility={bar() ? "auto" : "no-hide-descendants"}
           >
@@ -590,6 +662,7 @@ export function ReaderPage(props: {
               <View style={{ ...row, justifyContent: "space-between" }}>
                 <View style={{ ...row, gap: space.lg }}>
                   <IconButton
+                    tone={inkTone()}
                     icon={inLibrary() ? "bookmarkSimpleFill" : "bookmarkSimple"}
                     label={inLibrary() ? "ライブラリから外す" : "ライブラリに追加"}
                     onPress={toggleLibrary}
@@ -599,23 +672,28 @@ export function ReaderPage(props: {
                     variant="secondary"
                     onPress={() => nav.push({ name: "reader-settings" })}
                   />
-                  <IconButton icon="export" label="共有（リンクをコピー）" onPress={shareWork} />
+                  <IconButton
+                    tone={inkTone()}
+                    icon="export"
+                    label="共有（リンクをコピー）"
+                    onPress={shareWork}
+                  />
                 </View>
-                <IconButton icon="x" label="閉じる" onPress={() => nav.pop()} />
+                <IconButton tone={inkTone()} icon="x" label="閉じる" onPress={() => nav.pop()} />
               </View>
             </Inset>
           </View>
           <View
             style={[
+              readerBar(paperBg()),
               {
                 position: "absolute",
                 bottom: 0,
                 left: 0,
                 right: 0,
                 paddingBottom: insets().bottom,
-                backgroundColor: color.bg(),
                 borderTopWidth: 1,
-                borderTopColor: color.fg(),
+                borderTopColor: paper()?.ink ?? color.fg(),
               },
               {
                 pointerEvents: bar() ? "auto" : "none",
@@ -630,12 +708,17 @@ export function ReaderPage(props: {
           >
             <Inset>
               <View style={{ ...row, gap: space.md }}>
-                <IconButton icon="listBullets" label="目次" onPress={() => toc.set(true)} />
+                <IconButton
+                  tone={inkTone()}
+                  icon="listBullets"
+                  label="目次"
+                  onPress={() => toc.set(true)}
+                />
                 <View style={flex1}>
-                  <Txt lines={1}>
+                  <Txt lines={1} tone={inkTone()}>
                     {`${title()}  ${charCount().toLocaleString()}文字 ・ ${episode()} / ${lastEpisode()} 話`}
                   </Txt>
-                  <Txt kind="small" tone="muted" lines={1}>
+                  <Txt kind="small" tone={mutedTone()} lines={1}>
                     {workTitle()}
                   </Txt>
                 </View>

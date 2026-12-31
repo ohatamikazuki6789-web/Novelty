@@ -17,7 +17,7 @@ pub(super) async fn migrate(pool: &SqlitePool, from: i64) -> Result<(), (String,
     step("begin", raw(conn, begin)).await?;
     let mut done = steps(conn, from).await;
     if done.is_ok() {
-        let commit = "PRAGMA user_version = 20; COMMIT";
+        let commit = "PRAGMA user_version = 21; COMMIT";
         done = step("commit", raw(conn, commit)).await;
     }
     if done.is_err() {
@@ -48,7 +48,16 @@ async fn steps(conn: &mut SqliteConnection, from: i64) -> Result<(), (String, St
     if from < 19 {
         step("v19-search", migrate_to_v19(conn)).await?;
     }
-    step("v20-drop-columns", migrate_to_v20(conn)).await
+    step("v20-drop-columns", migrate_to_v20(conn)).await?;
+    if from < 21 {
+        step("v21-total-chars", migrate_to_v21(conn)).await?;
+    }
+    Ok(())
+}
+
+/// v21: the work's total character count, for the cards and the detail page.
+async fn migrate_to_v21(conn: &mut SqliteConnection) -> Result<(), String> {
+    add_column_if_missing(conn, "novels", "total_chars", "INTEGER").await
 }
 
 async fn step(

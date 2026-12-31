@@ -33,6 +33,10 @@ pub enum Tone {
     Accent,
     /// On the accent fill.
     OnAccent,
+    /// On the reader's white / kinari paper.
+    ReaderInk,
+    /// On the reader's black paper.
+    ReaderPaperInk,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +66,8 @@ impl Tone {
             Self::Destructive => red(),
             Self::Accent => crate::tokens::accent(),
             Self::OnAccent => crate::tokens::on_accent(),
+            Self::ReaderInk => crate::tokens::reader_ink(),
+            Self::ReaderPaperInk => crate::tokens::reader_paper_ink(),
         }
     }
 }

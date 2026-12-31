@@ -164,6 +164,17 @@ export function updatedLabel(novel: Novel, now = Date.now()): string {
   return `${when} 更新`;
 }
 
+/** "607,373文字（読了目安 12時間34分）": about 500 chars a minute, as Narou reckons. */
+export function charsLabel(novel: Novel): string {
+  const chars = novel.totalChars;
+  if (!chars) return "";
+  const minutes = Math.round(chars / 500);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const aim = hours > 0 ? `${hours}時間${rest}分` : `${rest}分`;
+  return `${chars.toLocaleString()}文字（読了目安 ${aim}）`;
+}
+
 /** "連載中 296話" / "完結済 242話" / "短編". */
 export function serialLabel(novel: Novel): string {
   const total = novel.generalAllNo ?? 0;

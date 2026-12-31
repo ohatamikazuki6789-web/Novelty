@@ -74,6 +74,7 @@ fn work_to_novel(work: &Value, apollo: &Value) -> Value {
         "quarterPoint": null,
         "yearlyPoint": null,
         "generalAllNo": episode_count,
+        "totalChars": work.get("totalCharacterCount").and_then(Value::as_i64),
         "novelUpdatedAt": work.get("lastEpisodePublishedAt").and_then(Value::as_str),
         "cachedAt": null,
         "isPrivate": false,

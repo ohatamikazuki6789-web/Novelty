@@ -60,6 +60,7 @@ pub struct Novel {
     pub monthly_point: Option<f64>,
     pub quarter_point: Option<f64>,
     pub general_all_no: Option<i32>,
+    pub total_chars: Option<i64>,
     pub added_at: Option<f64>,
     pub last_episode_id: Option<i32>,
     pub viewed_at: Option<f64>,

@@ -189,6 +189,7 @@ fn novel_from_narou(item: &Value, source: &str) -> Value {
         "quarterPoint": get_i64("quarter_point"),
         "yearlyPoint": get_i64("yearly_point"),
         "generalAllNo": general_all_no,
+        "totalChars": get_i64("length"),
         "novelUpdatedAt": get_str("novelupdated_at").or_else(|| get_str("novel_updated_at")),
         "cachedAt": null,
         "isPrivate": false,

@@ -144,6 +144,8 @@ pub struct IconButtonProps {
     /// It cannot be done now.
     #[prop(default)]
     pub disabled: Prop<bool>,
+    /// Written in this tone instead of the theme's (on the reader's paper).
+    pub tone: Prop<Option<Tone>>,
 }
 
 /// Something to do, by a picture of it.
@@ -174,7 +176,9 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<ButtonEvent>) -> impl IntoEl
                     move || props.icon.get(),
                     IconSize::Md,
                     move || {
-                        if on.get() {
+                        if let Some(tone) = props.tone.get() {
+                            tone
+                        } else if on.get() {
                             Tone::Inverse
                         } else if props.quiet.get() {
                             Tone::Muted
