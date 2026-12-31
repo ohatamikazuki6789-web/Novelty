@@ -1,12 +1,4 @@
-import {
-  Clipboard,
-  computed,
-  createMotion,
-  reduceMotion,
-  signal,
-  untracked,
-  type ListRef,
-} from "nsh";
+import { Clipboard, computed, reduceMotion, signal, untracked, type ListRef } from "nsh";
 import {
   badge,
   band,
@@ -79,7 +71,7 @@ const episodeTone = (next: boolean, passed: boolean): "accent" | "muted" | "defa
 
 function EpisodeEntry(props: {
   episode: data.EpisodeMeta;
-  sharedKey: string;
+  rowKey: string;
   /** Before the one to read on from. */
   passed: boolean;
   next: boolean;
@@ -94,7 +86,7 @@ function EpisodeEntry(props: {
   const saved = () => props.episode.isDownloaded === true;
   const title = () => data.episodeTitle(props.episode.index, props.episode.subtitle);
   return (
-    <View testID={props.sharedKey} sharedBounds={props.sharedKey} style={paper()}>
+    <View testID={props.rowKey} style={paper()}>
       <Entry
         title={title()}
         label={`${title()}${props.next ? "、続きから" : ""}${saved() ? "、保存済み" : ""}`}
@@ -134,17 +126,8 @@ export function DetailPage(props: {
 }) {
   const storyExpanded = signal(false);
   const offline = () => settings().isOfflineMode;
-  /** The title comes in alone, while the page below is still seen: nothing shows through the rest. */
-  /** The page slides in from the bottom right; no title flies over from the list. */
-  const rest = createMotion({
-    enter: {
-      keyframes: [
-        { opacity: 0, translate: [64, 96] },
-        { opacity: 1, translate: [0, 0] },
-      ],
-    },
-    duration: 260,
-  });
+  // No entrance motion: sliding in from the bottom right with opacity left
+  // the page below showing through as a ghost.
 
   const refresh = computed(async () => {
     const work = { source: props.source, workId: props.workId };
@@ -558,24 +541,21 @@ export function DetailPage(props: {
               <View style={band(siteColor(props.source))} />
               <Inset gap="xs">
                 {/* There from the first frame, before the page has loaded: the title lands here. */}
-                <View
-                  testID={titleKey(props, props.place)}
-                  style={{ opacity: rest.opacity, translate: rest.translate }}
-                >
+                <View testID={titleKey(props, props.place)}>
                   <Txt kind="headline" lines={5}>
                     {title()}
                   </Txt>
                 </View>
-                <View style={{ opacity: rest.opacity, translate: rest.translate }}>{byline()}</View>
+                <View>{byline()}</View>
               </Inset>
               <View style={divider()} />
-              <View style={{ opacity: rest.opacity, translate: rest.translate }}>
+              <View>
                 {notices()}
                 {body()}
               </View>
               {initialLoading() ? <Loading /> : null}
               {ready() && !isShort() ? (
-                <View style={{ opacity: rest.opacity, translate: rest.translate }}>
+                <View>
                   <SectionHeader title="目次">
                     {unread() > 0 ? (
                       <Txt kind="small" tone="accent" strong>
@@ -615,10 +595,10 @@ export function DetailPage(props: {
           }
         >
           {(e) => (
-            <View style={{ opacity: rest.opacity, translate: rest.translate }}>
+            <View>
               <EpisodeEntry
                 episode={e()}
-                sharedKey={episodeKey(props, e().index)}
+                rowKey={episodeKey(props, e().index)}
                 passed={e().index < (place()?.episode ?? 1)}
                 next={isNext(e())}
                 saving={savingOnes().has(e().index)}

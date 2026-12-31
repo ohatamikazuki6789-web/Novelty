@@ -59,6 +59,11 @@ pub struct ButtonProps {
     /// It cannot be done now.
     #[prop(default)]
     pub disabled: Prop<bool>,
+    /// Written in this tone instead of the theme's (on the reader's paper).
+    pub tone: Prop<Option<Tone>>,
+    /// On the reader's paper: no plate of its own, the paper shows through.
+    #[prop(default)]
+    pub on_paper: Prop<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Event)]
@@ -76,6 +81,8 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
         icon: before,
         flush,
         disabled,
+        tone,
+        on_paper,
     } = props;
     rounded(row(nsh_base::button()), RADIUS.control)
         .on_press(move || cx.emit(ButtonEvent::Press))
@@ -99,6 +106,7 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
             match variant.get() {
                 Variant::Primary => s.bg(ink),
                 Variant::Destructive => s.bg(red),
+                Variant::Secondary if on_paper.get() => s,
                 Variant::Secondary => s.bg(plate),
                 Variant::Text => s,
             }
@@ -123,7 +131,8 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
                 .map(|before| glyph(move || before, IconSize::Md, move || variant.get().tone()))
         }))
         .child(
-            name(label, Kind::Body, Tone::Default).text_color(move || variant.get().tone().color()),
+            name(label, Kind::Body, Tone::Default)
+                .text_color(move || tone.get().unwrap_or_else(|| variant.get().tone()).color()),
         )
 }
 

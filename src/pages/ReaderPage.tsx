@@ -207,37 +207,74 @@ export function ReaderPage(props: {
   /** Parted episodes: the scroll stops at the end of one, and a strong pull goes on. */
   const snap = () => flow() && settings().isEpisodeSnap;
   let pendingAtEnd = false;
+  /** A parted-episode change is flowing: no second pull until it settles. */
+  let transitioning = false;
+  /**
+   * Parted episodes change as one unbroken scroll: the next episode is joined
+   * under this one (the previous above it), the scroll flows across the band
+   * to it, and only then is the old episode let go, at the same offset.
+   */
   const goEpisode = (target: number, atEnd: boolean) => {
-    pendingAtEnd = atEnd;
-    range.set([target]);
-    blocks.clear();
-    restored = true;
+    const from = episode();
+    const joined = flow() && !reduceMotion() && Math.abs(target - from) === 1 && blocks.has(from);
+    if (!joined || transitioning) {
+      if (transitioning) return;
+      pendingAtEnd = atEnd;
+      range.set([target]);
+      blocks.clear();
+      restored = true;
+      want(target);
+      if (target < lastEpisode()) want(target + 1);
+      episode.set(target);
+      announce(titleOf(target));
+      if (!atEnd) flowScroll?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    transitioning = true;
     want(target);
     if (target < lastEpisode()) want(target + 1);
-    slideIn(!atEnd);
     episode.set(target);
     announce(titleOf(target));
-    if (!atEnd) flowScroll?.scrollTo({ y: 0, animated: false });
+    const settle = (offset: number) => {
+      setTimeout(() => {
+        transitioning = false;
+        if (episode() !== target) return;
+        range.set([target]);
+        // Same place on the paper, now that the old episode is gone.
+        requestAnimationFrame(() => flowScroll?.scrollTo({ y: offset, animated: false }));
+      }, 700);
+    };
+    if (!atEnd) {
+      // Next: join it below and flow across the band to its head.
+      const targetY = headHeight() + (blocks.get(from)?.height ?? 0);
+      range.set([from, target]);
+      const flowOn = () =>
+        requestAnimationFrame(() => flowScroll?.scrollTo({ y: targetY, animated: true }));
+      // Flow once the next episode is laid out, or the scroll stops short of it.
+      if (blocks.has(target)) flowOn();
+      else pendingNextFlow = flowOn;
+      settle(headHeight());
+    } else {
+      // Previous: join it above; once laid out, flow back up to its end.
+      prepending = target;
+      pendingPrevFlow = () => {
+        const height = blocks.get(target)?.height ?? 0;
+        const head = target > 1 ? headHeight() : 0;
+        const endY = Math.max(0, head + height - room().height);
+        requestAnimationFrame(() => flowScroll?.scrollTo({ y: endY, animated: true }));
+        settle(endY);
+      };
+      range.set([target, from]);
+    }
   };
+  /** Runs once the previous episode, joined above, has its height. */
+  let pendingPrevFlow: (() => void) | null = null;
+  let pendingNextFlow: (() => void) | null = null;
   const range = signal<number[]>([props.episode]);
   /** The measured height of the way-back band: its content is taller than a fixed room. */
   const headHeight = signal(FLOW_HEAD);
-  /** Entering slide for a parted episode change: from below going on, from above going back. */
-  const enterY = signal(0);
-  const enterOpacity = signal(1);
-  /** How far the edge band is stretched by the pull, with resistance: it springs back. */
+  /** How far the whole column (body and edge band together) is pulled, with resistance. */
   const pullStretch = signal(0);
-  let slideTimer: ReturnType<typeof setTimeout> | undefined;
-  const slideIn = (forward: boolean) => {
-    if (reduceMotion()) return;
-    clearTimeout(slideTimer);
-    enterY.set(forward ? 72 : -72);
-    enterOpacity.set(0);
-    slideTimer = setTimeout(() => {
-      enterY.set(0);
-      enterOpacity.set(1);
-    }, 30);
-  };
   const blocks = new Map<number, { height: number }>();
   /** Where a block starts: the heights of those before it (the button above shifts all alike). */
   const yOf = (index: number) =>
@@ -297,9 +334,19 @@ export function ReaderPage(props: {
         animated: false,
       });
     }
+    if (pendingNextFlow && index === episode()) {
+      const flowOn = pendingNextFlow;
+      pendingNextFlow = null;
+      flowOn();
+    }
     if (prepending === index) {
       prepending = null;
       flowScroll?.scrollTo({ y: flowOffset + height, animated: false });
+      if (pendingPrevFlow) {
+        const flowBack = pendingPrevFlow;
+        pendingPrevFlow = null;
+        flowBack();
+      }
     }
     if (!restored && index === props.episode && height > room().height) {
       restored = true;
@@ -325,8 +372,10 @@ export function ReaderPage(props: {
    * A light scroll or inertia reaching the edge does nothing: the finger must travel PULL further
    * while already at the edge, in one stroke.
    */
+  /** Past the threshold: the change flows when the finger lets go. */
+  let pendingGo: { target: number; atEnd: boolean } | null = null;
   const pull = (pageY: number) => {
-    if (!snap() || pulled) return;
+    if (!snap() || pulled || transitioning) return;
     const view = room().height;
     const bottom = headHeight() + (blocks.get(episode())?.height ?? 0);
     const maxOffset = Math.max(0, bottom - view);
@@ -341,14 +390,14 @@ export function ReaderPage(props: {
       return;
     }
     const dy = pageY - edgeY;
-    // Elastic resistance: the band follows at a third of the finger, capped.
+    // Elastic resistance: body and band follow together at a third of the finger, capped.
     pullStretch.set(Math.max(-72, Math.min(72, dy / 3)));
     if (atEnd && dy < -PULL && canNext()) {
       pulled = true;
-      goEpisode(episode() + 1, false);
+      pendingGo = { target: episode() + 1, atEnd: false };
     } else if (atHead && dy > PULL && canPrev()) {
       pulled = true;
-      goEpisode(episode() - 1, true);
+      pendingGo = { target: episode() - 1, atEnd: true };
     }
   };
   /** The middle shows the bar. The sides turn pages, and episodes where there are none. */
@@ -376,7 +425,7 @@ export function ReaderPage(props: {
     { name: "toggleChrome", label: "操作バーの表示を切り替える" },
   ];
 
-  /** The paper is what the page was opened from: the work's title, or the row of the episode. */
+  /** Names the paper for tests: the work's title, or the row of the episode it opened from. */
   const paperKey = () =>
     props.place === undefined ? episodeKey(props, episode()) : titleKey(props, props.place);
 
@@ -426,6 +475,8 @@ export function ReaderPage(props: {
         <Button
           label="前の話"
           variant="secondary"
+          onPaper
+          tone={inkTone()}
           disabled={!canPrev()}
           onPress={() => move(-1)}
           style={flex1}
@@ -433,6 +484,8 @@ export function ReaderPage(props: {
         <Button
           label="次の話"
           variant="secondary"
+          onPaper
+          tone={inkTone()}
           disabled={!canNext()}
           onPress={() => move(1)}
           style={flex1}
@@ -440,10 +493,19 @@ export function ReaderPage(props: {
         <Button
           label="設定"
           variant="secondary"
+          onPaper
+          tone={inkTone()}
           onPress={() => nav.push({ name: "reader-settings" })}
           style={flex1}
         />
-        <Button label="閉じる" variant="secondary" onPress={() => nav.pop()} style={flex1} />
+        <Button
+          label="閉じる"
+          variant="secondary"
+          onPaper
+          tone={inkTone()}
+          onPress={() => nav.pop()}
+          style={flex1}
+        />
       </View>
     </Inset>
   );
@@ -453,25 +515,37 @@ export function ReaderPage(props: {
       title={title()}
       headerVisible={false}
       statusBarHidden={!bar() && !sr() && !leaving()}
-      shared
       // The bar comes back as the page starts to leave: later, the page below would jump.
       onTransitionStart={({ closing }) => leaving.set(closing)}
       onGestureCancel={() => leaving.set(false)}
     >
       <View
         testID={paperKey()}
-        sharedBounds={paperKey()}
-        sharedResize="clip"
-        style={screen()}
+        style={[screen(), readerGround(paperBg())]}
         onTouchStartCapture={(e) => {
           touch = { x: e.pageX, y: e.pageY, moved: false };
           pulled = false;
+          pendingGo = null;
           edgeY = null;
           pullStretch.set(0);
         }}
         onTouchMoveCapture={(e) => {
           if (Math.hypot(e.pageX - touch.x, e.pageY - touch.y) > 8) touch.moved = true;
           pull(e.pageY);
+        }}
+        onTouchEndCapture={() => {
+          edgeY = null;
+          pullStretch.set(0);
+          if (pendingGo) {
+            const go = pendingGo;
+            pendingGo = null;
+            goEpisode(go.target, go.atEnd);
+          }
+        }}
+        onTouchCancelCapture={() => {
+          edgeY = null;
+          pendingGo = null;
+          pullStretch.set(0);
         }}
       >
         <If when={flow()}>
@@ -483,10 +557,10 @@ export function ReaderPage(props: {
               flex1,
               readerBar(paperBg()),
               {
-                opacity: enterOpacity(),
-                translate: [0, enterY()],
-                transitionProperty: "transform, opacity",
-                transitionDuration: reduceMotion() ? 0 : 420,
+                // The pull moves the whole column: the edge band stays joined to the body.
+                translate: [0, pullStretch()],
+                transitionProperty: "transform",
+                transitionDuration: reduceMotion() || pullStretch() !== 0 ? 0 : 420,
                 transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
               },
             ]}
@@ -502,18 +576,7 @@ export function ReaderPage(props: {
               }}
             >
               <If when={(range()[0] ?? 1) > 1}>
-                <View
-                  style={[
-                    episodeBand(),
-                    readerGround(paperBg()),
-                    {
-                      translate: [0, Math.max(0, pullStretch())],
-                      transitionProperty: "transform",
-                      transitionDuration: pullStretch() === 0 ? 320 : 0,
-                      transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
-                    },
-                  ]}
-                >
+                <View style={[episodeBand(), readerGround(paperBg())]}>
                   <Inset>
                     <Txt kind="small" tone="accent" strong>
                       前のエピソード ↑
@@ -521,7 +584,13 @@ export function ReaderPage(props: {
                     <If when={snap()}>
                       <Txt tone={mutedTone()}>強く下に引っ張ると前の話へ戻ります</Txt>
                     </If>
-                    <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
+                    <Button
+                      label="前の話を表示"
+                      variant="secondary"
+                      onPaper
+                      tone={inkTone()}
+                      onPress={flowPrepend}
+                    />
                   </Inset>
                 </View>
               </If>
@@ -579,18 +648,7 @@ export function ReaderPage(props: {
                     flow
                   />
                   <If when={index() < lastEpisode()}>
-                    <View
-                      style={[
-                        episodeBand(),
-                        readerGround(paperBg()),
-                        {
-                          translate: [0, Math.min(0, pullStretch())],
-                          transitionProperty: "transform",
-                          transitionDuration: pullStretch() === 0 ? 320 : 0,
-                          transitionTimingFunction: "cubic-bezier(0.34, 1.56, 0.64, 1)",
-                        },
-                      ]}
-                    >
+                    <View style={[episodeBand(), readerGround(paperBg())]}>
                       <Inset>
                         <Txt kind="small" tone="accent" strong>
                           次のエピソード ↓
@@ -603,6 +661,8 @@ export function ReaderPage(props: {
                           <Button
                             label="次の話へ"
                             variant="secondary"
+                            onPaper
+                            tone={inkTone()}
                             onPress={() => goEpisode(index() + 1, false)}
                           />
                         </If>
@@ -667,11 +727,30 @@ export function ReaderPage(props: {
                     label={inLibrary() ? "ライブラリから外す" : "ライブラリに追加"}
                     onPress={toggleLibrary}
                   />
-                  <Button
-                    label="ああ"
-                    variant="secondary"
+                  <View
+                    accessibilityLabel="本文の表示設定"
+                    role="button"
+                    style={[
+                      readerGround(paperBg()),
+                      {
+                        flexDirection: "row",
+                        alignItems: "baseline",
+                        gap: space.xs,
+                        paddingLeft: space.sm,
+                        paddingRight: space.sm,
+                        minHeight: space.xl * 2,
+                        justifyContent: "center",
+                      },
+                    ]}
                     onPress={() => nav.push({ name: "reader-settings" })}
-                  />
+                  >
+                    <Txt kind="small" tone={inkTone()}>
+                      あ
+                    </Txt>
+                    <Txt kind="title" tone={inkTone()}>
+                      あ
+                    </Txt>
+                  </View>
                   <IconButton
                     tone={inkTone()}
                     icon="export"

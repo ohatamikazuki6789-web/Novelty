@@ -39,7 +39,7 @@ function DownloadEntry(props: { item: () => Item }) {
           label={saving().title}
           onPress={() => openWork(saving(), "downloads")}
         >
-          <View testID={name()} sharedBounds={name()}>
+          <View testID={name()}>
             <EntryTitle lines={3}>{saving().title}</EntryTitle>
           </View>
           <SavingState of={saving()} />

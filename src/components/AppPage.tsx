@@ -1,4 +1,4 @@
-import { reduceMotion, type JSX } from "nsh";
+import type { JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { color, screen, Txt } from "novelty-ui";
 import { PageHeader } from "./PageHeader";
@@ -11,8 +11,6 @@ export function AppPage(props: {
   headerRight?: JSX.Element;
   headerTitle?: JSX.Element;
   statusBarHidden?: boolean;
-  /** The view the page is named after moves in from the page below; the rest fades. */
-  shared?: boolean;
   onTransitionStart?: (e: { closing: boolean }) => void;
   onGestureCancel?: () => void;
   /** False keeps the page when the user goes back, for `onBackPress` to answer. */
@@ -20,10 +18,9 @@ export function AppPage(props: {
   onBackPress?: () => void;
   onDismiss?: () => void;
 }) {
-  const animation = () => {
-    if (reduceMotion()) return "none";
-    return props.shared === true ? "shared" : "slide";
-  };
+  // No page transition: a moving title or a page sliding over the one below
+  // leaves the page underneath showing through as a ghost.
+  const animation = () => "none" as const;
   return (
     <NavPage
       title={props.title}

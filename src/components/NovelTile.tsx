@@ -55,7 +55,7 @@ export function NovelTile(props: {
         menu={props.menu}
         onPress={() => (props.onPress ?? (() => openWork(props.novel, props.place)))()}
       >
-        <View testID={name()} sharedBounds={name()}>
+        <View testID={name()}>
           <EntryTitle lines={3}>{title()}</EntryTitle>
         </View>
         <If when={about() !== ""}>
