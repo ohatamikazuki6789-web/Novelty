@@ -8,6 +8,7 @@ import {
   type ListRef,
 } from "nsh";
 import {
+  badge,
   band,
   BarAction,
   Button,
@@ -17,7 +18,6 @@ import {
   EmptyState,
   Entries,
   Entry,
-  EntryTitle,
   IconButton,
   Inset,
   type Layout,
@@ -72,6 +72,11 @@ const styles = {
   read: { gap: space.sm } satisfies Layout,
 };
 
+const episodeTone = (next: boolean, passed: boolean): "accent" | "muted" | "default" => {
+  if (next) return "accent";
+  return passed ? "muted" : "default";
+};
+
 function EpisodeEntry(props: {
   episode: data.EpisodeMeta;
   sharedKey: string;
@@ -113,9 +118,9 @@ function EpisodeEntry(props: {
         }
         onPress={props.onRead}
       >
-        <EntryTitle lines={2} past={props.passed}>
-          {title()}
-        </EntryTitle>
+        <Txt tone={episodeTone(props.next, props.passed)} strong={!props.passed} lines={2}>
+          {`${props.next ? "● " : ""}${title()}`}
+        </Txt>
       </Entry>
     </View>
   );
@@ -410,6 +415,13 @@ export function DetailPage(props: {
             episode={isShort() ? undefined : nextTitle()}
             onPress={readOn}
           />
+          <If when={!isShort() && unread() > 0 && place() !== null}>
+            <Button
+              label={`未読から読む（ep.${Math.max(1, totalEpisodes() - unread() + 1)}）`}
+              variant="secondary"
+              onPress={() => read(Math.max(1, totalEpisodes() - unread() + 1), props.place)}
+            />
+          </If>
           <View style={styles.actions}>
             {/* The one of more use is at the right, as in a dialog. */}
             <BarAction
@@ -442,11 +454,12 @@ export function DetailPage(props: {
         {progress() ? <SavingState of={progress()} /> : null}
         {n.story ? (
           <View style={styles.group}>
+            <Txt kind="title">あらすじ</Txt>
             <Txt lines={isShort() || storyExpanded() ? undefined : 5}>{n.story}</Txt>
             {!isShort() ? (
               <View style={styles.end}>
                 <Button
-                  label={storyExpanded() ? "閉じる" : "すべて表示"}
+                  label={storyExpanded() ? "閉じる" : "続きを読む"}
                   variant="text"
                   flush="end"
                   onPress={() => storyExpanded.set(!storyExpanded())}
@@ -456,12 +469,21 @@ export function DetailPage(props: {
           </View>
         ) : null}
         {n.keyword ? (
-          <Txt kind="small" tone="muted">
-            {n.keyword
-              .split(" ")
-              .filter((k) => k.length > 0)
-              .join("　")}
-          </Txt>
+          <View style={styles.group}>
+            <View style={divider()} />
+            <Txt kind="title">タグ</Txt>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+              <Each of={n.keyword.split(" ").filter((k) => k.length > 0)} key={(k) => k}>
+                {(k) => (
+                  <View style={badge()}>
+                    <Txt kind="small" tone="muted">
+                      {k()}
+                    </Txt>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </View>
         ) : null}
       </Inset>
     );

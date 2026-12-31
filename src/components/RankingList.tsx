@@ -82,7 +82,7 @@ export function RankingList(props: {
           </View>
         }
       >
-        {(n) => <NovelTile novel={n()} place="explore" named={props.current} />}
+        {(n) => <NovelTile novel={n()} place="explore" named={props.current} rich />}
       </Entries>
     </View>
   );

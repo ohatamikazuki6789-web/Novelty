@@ -12,6 +12,7 @@ import {
   View,
   type Layout,
 } from "novelty-ui";
+import * as data from "../data";
 import type { Novel } from "../data";
 import { openWork, titleKey, type Place } from "../store";
 
@@ -34,6 +35,8 @@ export function NovelTile(props: {
   done?: boolean;
   /** "連載中 296話 ・ 6日前 更新" under the writer. */
   meta?: string;
+  /** Search/ranking card: story excerpt, points, genre, serial, updated, tags. */
+  rich?: boolean;
   /** Opens the work's page when unset. */
   onPress?: () => void;
   menu?: readonly EntryChoice[];
@@ -79,6 +82,32 @@ export function NovelTile(props: {
               {props.meta ?? ""}
             </Txt>
           </View>
+        </If>
+        <If when={props.rich === true}>
+          <Txt kind="small" tone="accent" strong lines={1}>
+            {[data.metaText(props.novel), data.genreName(props.novel.source, props.novel.genreId)]
+              .filter((part) => part && part !== "不明")
+              .join("　")}
+          </Txt>
+          <Txt kind="small" tone="muted" lines={1}>
+            {[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
+              .filter((part) => part)
+              .join(" ・ ")}
+          </Txt>
+          <If when={(props.novel.story ?? "") !== ""}>
+            <Txt kind="small" tone="muted" lines={3}>
+              {props.novel.story ?? ""}
+            </Txt>
+          </If>
+          <If when={(props.novel.keyword ?? "") !== ""}>
+            <Txt kind="small" tone="muted" lines={2}>
+              {(props.novel.keyword ?? "")
+                .split(" ")
+                .filter((k) => k.length > 0)
+                .map((k) => `#${k}`)
+                .join("  ")}
+            </Txt>
+          </If>
         </If>
         {props.children}
       </Entry>

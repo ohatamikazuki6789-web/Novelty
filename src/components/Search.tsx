@@ -450,7 +450,7 @@ export function SearchResults(props: { search: Search; place: Place }) {
             ) : null
           }
         >
-          {(n) => <NovelTile novel={n()} place={props.place} />}
+          {(n) => <NovelTile novel={n()} place={props.place} rich />}
         </Entries>
       </If>
     </View>

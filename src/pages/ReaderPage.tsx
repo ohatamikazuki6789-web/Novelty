@@ -709,7 +709,7 @@ export function ReaderPage(props: {
                           e().index === episode() ? siteColor("kakuyomu") : "transparent",
                       }}
                     />
-                    <Txt tone={tocTone(e().index)} lines={1}>
+                    <Txt tone={tocTone(e().index)} strong={e().index >= episode()} lines={1}>
                       {titleOf(e().index)}
                     </Txt>
                   </View>
