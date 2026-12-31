@@ -93,6 +93,12 @@ export function EpisodeSheet(props: {
   footer: () => JSX.Element;
   /** Set in a column of episodes scrolling down: no scroll of its own, always horizontal. */
   flow?: boolean;
+  /**
+   * The episode's head (color band and title, with room around them), shown at the top of
+   * its own scroll when episodes are moved between by a sideways swipe. The first episode's
+   * head is taller: the work's title and writer stand there too.
+   */
+  head?: () => JSX.Element;
 }) {
   const width = () => props.room().width;
   const height = () => props.room().height;
@@ -126,10 +132,16 @@ export function EpisodeSheet(props: {
   const pageAt = computed(() => Math.round(props.read() * (pages() - 1)));
 
   const screen = () => (vertical() ? width() : height());
-  const textLength = () => {
+  /** Room the head takes at the top of the scroll: fixed, so the scroll's length is known. */
+  const headHeight = () =>
+    !props.flow && !vertical() && props.head
+      ? space.xl * 7 + space.sm + space.md + (props.episode === 1 ? space.xl * 6 : 0)
+      : 0;
+  const bodyLength = () => {
     if (paged()) return pages() * screen();
     return Math.max(screen(), (vertical() ? (extent()?.width ?? 0) : (extent()?.height ?? 0)) + 32);
   };
+  const textLength = () => bodyLength() + headHeight();
   const room = () => textLength() - screen();
   const scrolledTo = (offset: number) => {
     const passed = vertical() ? room() - offset : offset;
@@ -146,7 +158,11 @@ export function EpisodeSheet(props: {
 
   /** Where the canvas starts: it has the screen before and two after, as a whole episode is too much to draw. */
   const canvasStart = computed(
-    () => Math.max(0, Math.floor((props.read() * room()) / Math.max(1, screen())) - 1) * screen(),
+    () =>
+      Math.max(
+        0,
+        Math.floor(Math.max(0, props.read() * room() - headHeight()) / Math.max(1, screen())) - 1,
+      ) * screen(),
   );
   const label = () =>
     paged() ? `${props.title}。ページ ${pageAt() + 1} / ${pages()}` : `${props.title}。本文`;
@@ -155,7 +171,7 @@ export function EpisodeSheet(props: {
     <View
       style={{
         width: vertical() ? textLength() : "100%",
-        height: vertical() ? "100%" : textLength(),
+        height: vertical() ? "100%" : bodyLength(),
         overflow: "hidden",
       }}
     >
@@ -268,6 +284,11 @@ export function EpisodeSheet(props: {
                   contentOffset={{ y: room() * untracked(props.read) }}
                   onScroll={(e) => scrolledTo(e.offset.y)}
                 >
+                  <If when={headHeight() > 0}>
+                    <View style={{ height: headHeight(), overflow: "hidden" }}>
+                      {props.head?.()}
+                    </View>
+                  </If>
                   {text()}
                 </Scroll>
               </If>

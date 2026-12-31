@@ -211,6 +211,8 @@ export function ReaderPage(props: {
   /** Episodes are always parted: the scroll stops at the end of one, and a strong pull goes on. */
   const snap = () => flow();
   let pendingAtEnd = false;
+  /** An episode jumped to (not flowed into) still lands on its head, title showing. */
+  let pendingAtHead = false;
   /** A parted-episode change is flowing: no second pull until it settles. */
   let transitioning = false;
   /**
@@ -224,6 +226,7 @@ export function ReaderPage(props: {
     if (!joined || transitioning) {
       if (transitioning) return;
       pendingAtEnd = atEnd;
+      pendingAtHead = !atEnd;
       range.set([target]);
       blocks.clear();
       restored = true;
@@ -231,7 +234,10 @@ export function ReaderPage(props: {
       if (target < lastEpisode()) want(target + 1);
       episode.set(target);
       announce(titleOf(target));
-      if (!atEnd) flowScroll?.scrollTo({ y: 0, animated: false });
+      if (!atEnd)
+        requestAnimationFrame(() =>
+          flowScroll?.scrollTo({ y: headOffsetFor(target), animated: false }),
+        );
       return;
     }
     transitioning = true;
@@ -239,13 +245,20 @@ export function ReaderPage(props: {
     if (target < lastEpisode()) want(target + 1);
     episode.set(target);
     announce(titleOf(target));
-    const settle = (offset: number) => {
+    const settle = (joinedOffset: number, finalOffset: () => number) => {
       setTimeout(() => {
         transitioning = false;
         if (episode() !== target) return;
+        // Stop the flowing scroll where it was headed before the old episode is let go:
+        // left running, it carries on to that offset in the new, shorter column and
+        // lands past the episode's head, in the middle of the body.
+        flowScroll?.scrollTo({ y: joinedOffset, animated: false });
         range.set([target]);
-        // Same place on the paper, now that the old episode is gone.
-        requestAnimationFrame(() => flowScroll?.scrollTo({ y: offset, animated: false }));
+        // Same place on the paper, now that the old episode is gone. The offset is
+        // worked out now, from the band this episode actually has.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => flowScroll?.scrollTo({ y: finalOffset(), animated: false })),
+        );
       }, 700);
     };
     if (!atEnd) {
@@ -257,7 +270,7 @@ export function ReaderPage(props: {
       // Flow once the next episode is laid out, or the scroll stops short of it.
       if (blocks.has(target)) flowOn();
       else pendingNextFlow = flowOn;
-      settle(Math.max(0, headHeight() - clearance()));
+      settle(targetY, () => headOffsetFor(target));
     } else {
       // Previous: join it above; once laid out, flow back up to its end.
       prepending = target;
@@ -266,7 +279,7 @@ export function ReaderPage(props: {
         const head = target > 1 ? headHeight() : 0;
         const endY = Math.max(0, head + height - room().height);
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: endY, animated: true }));
-        settle(endY);
+        settle(endY, () => endY);
       };
       range.set([target, from]);
     }
@@ -277,9 +290,17 @@ export function ReaderPage(props: {
   const range = signal<number[]>([props.episode]);
   /** The measured height of the way-back band: its content is taller than a fixed room. */
   const headHeight = signal(FLOW_HEAD);
+  /**
+   * The band's own height, kept while it is not shown (the first episode has none): where an
+   * episode landed on starts depends on the band it will have, not the one on screen now.
+   */
+  const bandHeight = signal(FLOW_HEAD);
   /** The measured height of the top bar: an episode arrived at starts below it, not under it. */
   const barHeight = signal(0);
   const clearance = () => barHeight() || tops().most + space.md * 2 + space.xl + space.md;
+  /** Scroll offset that puts an episode's head (color band and title) just below the top bar. */
+  const headOffsetFor = (index: number) =>
+    Math.max(0, (index > 1 ? bandHeight() : 0) - clearance());
   /** How far the whole column (body and edge band together) is pulled, with resistance. */
   const pullStretch = signal(0);
   const blocks = new Map<number, { height: number }>();
@@ -322,7 +343,9 @@ export function ReaderPage(props: {
     const here = [...laid].reverse().find(([, block]) => block.y <= offset + view / 2);
     if (here) {
       const [index, block] = here;
-      if (index !== episode()) {
+      // While a parted change flows, the old episode is still under the middle:
+      // letting it take the episode back would cancel the settle and strand the scroll.
+      if (index !== episode() && !transitioning) {
         episode.set(index);
         announce(titleOf(index));
       }
@@ -340,6 +363,10 @@ export function ReaderPage(props: {
         y: Math.max(0, yOf(index) + height - room().height),
         animated: false,
       });
+    }
+    if (index === episode() && pendingAtHead) {
+      pendingAtHead = false;
+      flowScroll?.scrollTo({ y: headOffsetFor(index), animated: false });
     }
     if (pendingNextFlow && index === episode()) {
       const flowOn = pendingNextFlow;
@@ -517,6 +544,45 @@ export function ReaderPage(props: {
     </Inset>
   );
 
+  /**
+   * An episode's head, as Kakuyomu shows it: much room, a small band of the site's color,
+   * the title in the middle, and room again before the body. The first episode also
+   * carries the work's title and writer.
+   */
+  const episodeHead = (index: number) => (
+    <View style={readerGround(paperBg())}>
+      <View style={{ height: space.xl * 3 }} />
+      <View
+        style={{
+          alignItems: "center",
+          paddingLeft: space.lg,
+          paddingRight: space.lg,
+          gap: space.md,
+        }}
+      >
+        <View
+          style={{
+            width: space.xl * 2,
+            height: space.sm,
+            alignSelf: "center",
+            backgroundColor: siteColor(props.source),
+          }}
+        />
+        <If when={index === 1}>
+          <Txt role="header" accessibilityLevel={1} kind="headline" tone={inkTone()} lines={2}>
+            {workTitle()}
+          </Txt>
+          <Txt tone={mutedTone()}>{novel()?.writer ?? ""}</Txt>
+          <View style={{ height: space.xl * 2 }} />
+        </If>
+        <Txt role="header" accessibilityLevel={2} kind="title" tone={inkTone()} lines={2}>
+          {titleOf(index)}
+        </Txt>
+      </View>
+      <View style={{ height: space.xl * 2 }} />
+    </View>
+  );
+
   return (
     <AppPage
       title={title()}
@@ -583,7 +649,13 @@ export function ReaderPage(props: {
               }}
             >
               <If when={(range()[0] ?? 1) > 1}>
-                <View style={[episodeBand(), readerGround(paperBg())]}>
+                <View
+                  style={[episodeBand(), readerGround(paperBg())]}
+                  onLayout={({ bounds }) => {
+                    if (bounds.size.height > 0 && bounds.size.height !== bandHeight())
+                      bandHeight.set(bounds.size.height);
+                  }}
+                >
                   <Inset>
                     <Txt kind="small" tone="accent" strong>
                       前のエピソード ↑
@@ -608,35 +680,7 @@ export function ReaderPage(props: {
                   style={[{ alignSelf: "stretch", width: "100%" }, readerGround(paperBg())]}
                   onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}
                 >
-                  <View style={{ height: space.xl * 3 }} />
-                  <View
-                    style={{
-                      alignItems: "center",
-                      paddingLeft: space.lg,
-                      paddingRight: space.lg,
-                      gap: space.md,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: space.xl * 2,
-                        height: space.sm,
-                        alignSelf: "center",
-                        backgroundColor: siteColor(props.source),
-                      }}
-                    />
-                    <If when={index() === 1}>
-                      <Txt role="header" accessibilityLevel={1} kind="headline" tone={inkTone()}>
-                        {workTitle()}
-                      </Txt>
-                      <Txt tone={mutedTone()}>{novel()?.writer ?? ""}</Txt>
-                      <View style={{ height: space.xl * 2 }} />
-                    </If>
-                    <Txt role="header" accessibilityLevel={2} kind="title" tone={inkTone()}>
-                      {titleOf(index())}
-                    </Txt>
-                  </View>
-                  <View style={{ height: space.xl * 2 }} />
+                  {episodeHead(index())}
                   <EpisodeSheet
                     title={titleOf(index())}
                     work={props}
@@ -715,6 +759,7 @@ export function ReaderPage(props: {
                 onTap={tap}
                 control={(control) => controls.set(index, control)}
                 footer={footer}
+                head={() => episodeHead(index)}
               />
             )}
           </EpisodeRow>
@@ -741,7 +786,9 @@ export function ReaderPage(props: {
                     accessibilityLabel="本文の表示設定"
                     role="button"
                     style={[
-                      readerGround(paperBg()),
+                      // Paper color only: readerGround is width 100%, which stretched this
+                      // button across the bar and pushed share to the right.
+                      readerBar(paperBg()),
                       {
                         flexDirection: "row",
                         // Centered on the icons' line: baseline left the pair floating above it,
