@@ -1,5 +1,6 @@
 import {
   announce,
+  Clipboard,
   computed,
   effect,
   reduceMotion,
@@ -12,7 +13,7 @@ import {
   type Signal,
 } from "nsh";
 import {
-  band,
+  color,
   Button,
   divider,
   duration,
@@ -34,8 +35,8 @@ import * as data from "../data";
 import { AppPage } from "../components/AppPage";
 import { EpisodeRow } from "../components/EpisodeRow";
 import { EpisodeSheet, settingIn, type Sheet, type SheetControl } from "../components/EpisodeSheet";
-import { PageHeader } from "../components/PageHeader";
 import {
+  addToLibrary,
   episodeKey,
   knowWork,
   leaveAt,
@@ -43,7 +44,9 @@ import {
   nav,
   openEpisode,
   recordReading,
+  removeFromLibrary,
   settings,
+  spokenOf,
   titleKey,
   workOf,
   type Place,
@@ -75,6 +78,7 @@ export function ReaderPage(props: {
 }) {
   const episode = signal(props.episode);
   const bar = signal(false);
+  const toc = signal(false);
   const leaving = signal(false);
   const sr = screenReaderEnabled;
   const insets = safeAreaInsets();
@@ -352,6 +356,38 @@ export function ReaderPage(props: {
   const paperKey = () =>
     props.place === undefined ? episodeKey(props, episode()) : titleKey(props, props.place);
 
+  const inLibrary = () => work()?.inLibrary === true;
+  const toggleLibrary = () => {
+    void (inLibrary() ? removeFromLibrary(props, false) : addToLibrary(props)).catch((e: unknown) =>
+      console.log("library failed", e),
+    );
+  };
+  const shareWork = () => {
+    const url = data.buildWorkUrl(props.source, props.workId);
+    Clipboard.writeText(url);
+    announce(`リンクをコピーしました ${url}`);
+  };
+  const charCount = () => {
+    try {
+      return spokenOf(props, episode()).replace(/\s/g, "").length;
+    } catch {
+      return 0;
+    }
+  };
+  const workTitle = () => novel()?.title ?? props.workId;
+  const tocTone = (index: number): "accent" | "muted" | "default" => {
+    if (index === episode()) return "accent";
+    return index < episode() ? "muted" : "default";
+  };
+  const updatedLabel = () => {
+    const raw = novel()?.novelUpdatedAt;
+    if (!raw) return "";
+    const d = new Date(raw.replace(" ", "T"));
+    return Number.isNaN(d.getTime())
+      ? ""
+      : ` ・ ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日更新`;
+  };
+
   const footer = () => (
     <Inset>
       <View style={buttons}>
@@ -437,16 +473,35 @@ export function ReaderPage(props: {
                   style={{ alignSelf: "stretch", width: "100%" }}
                   onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}
                 >
-                  <View style={band(siteColor(props.source))} />
-                  <Inset>
-                    <Txt kind="small" tone="accent" strong>
-                      {`第${index()}話`}
-                    </Txt>
-                    <Txt role="header" accessibilityLevel={1} kind="headline">
+                  <View style={{ height: space.xl * 3 }} />
+                  <View
+                    style={{
+                      alignItems: "center",
+                      paddingLeft: space.lg,
+                      paddingRight: space.lg,
+                      gap: space.md,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: space.xl * 2,
+                        height: space.sm,
+                        alignSelf: "center",
+                        backgroundColor: siteColor(props.source),
+                      }}
+                    />
+                    <If when={index() === 1}>
+                      <Txt role="header" accessibilityLevel={1} kind="headline">
+                        {workTitle()}
+                      </Txt>
+                      <Txt tone="muted">{novel()?.writer ?? ""}</Txt>
+                      <View style={{ height: space.xl * 2 }} />
+                    </If>
+                    <Txt role="header" accessibilityLevel={2} kind="title">
                       {titleOf(index())}
                     </Txt>
-                  </Inset>
-                  <View style={divider()} />
+                  </View>
+                  <View style={{ height: space.xl * 2 }} />
                   <EpisodeSheet
                     title={titleOf(index())}
                     work={props}
@@ -531,16 +586,136 @@ export function ReaderPage(props: {
             accessibilityElementsHidden={!bar()}
             importantForAccessibility={bar() ? "auto" : "no-hide-descendants"}
           >
-            <PageHeader
-              title={title()}
-              headerRight={
-                <IconButton
-                  icon="gearSix"
-                  label="本文の表示"
-                  onPress={() => nav.push({ name: "reader-settings" })}
-                />
-              }
-            />
+            <Inset>
+              <View style={{ ...row, justifyContent: "space-between" }}>
+                <View style={{ ...row, gap: space.lg }}>
+                  <IconButton
+                    icon={inLibrary() ? "bookmarkSimpleFill" : "bookmarkSimple"}
+                    label={inLibrary() ? "ライブラリから外す" : "ライブラリに追加"}
+                    onPress={toggleLibrary}
+                  />
+                  <Button
+                    label="ああ"
+                    variant="secondary"
+                    onPress={() => nav.push({ name: "reader-settings" })}
+                  />
+                  <IconButton icon="export" label="共有（リンクをコピー）" onPress={shareWork} />
+                </View>
+                <IconButton icon="x" label="閉じる" onPress={() => nav.pop()} />
+              </View>
+            </Inset>
+          </View>
+          <View
+            style={[
+              {
+                position: "absolute",
+                bottom: 0,
+                left: 0,
+                right: 0,
+                paddingBottom: insets().bottom,
+                backgroundColor: color.bg(),
+                borderTopWidth: 1,
+                borderTopColor: color.fg(),
+              },
+              {
+                pointerEvents: bar() ? "auto" : "none",
+                translate: [0, bar() ? "0%" : "100%"],
+                transitionProperty: "transform",
+                transitionDuration: reduceMotion() ? 0 : duration.fast,
+                transitionTimingFunction: "ease-out",
+              },
+            ]}
+            accessibilityElementsHidden={!bar()}
+            importantForAccessibility={bar() ? "auto" : "no-hide-descendants"}
+          >
+            <Inset>
+              <View style={{ ...row, gap: space.md }}>
+                <IconButton icon="listBullets" label="目次" onPress={() => toc.set(true)} />
+                <View style={flex1}>
+                  <Txt lines={1}>
+                    {`${title()}  ${charCount().toLocaleString()}文字 ・ ${episode()} / ${lastEpisode()} 話`}
+                  </Txt>
+                  <Txt kind="small" tone="muted" lines={1}>
+                    {workTitle()}
+                  </Txt>
+                </View>
+              </View>
+            </Inset>
+          </View>
+        </If>
+        <If when={toc()}>
+          <View style={[screen(), { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }]}>
+            <View style={{ paddingTop: tops().most }}>
+              <Inset>
+                <View style={{ ...row, gap: space.md }}>
+                  <IconButton icon="arrowLeft" label="戻る" onPress={() => toc.set(false)} />
+                  <Txt kind="title">目次</Txt>
+                </View>
+              </Inset>
+              <View style={divider()} />
+              <Inset>
+                <View
+                  accessibilityLabel="作品の詳細"
+                  style={{ ...row, justifyContent: "space-between" }}
+                  onPress={() => {
+                    toc.set(false);
+                    nav.push({
+                      name: "detail",
+                      source: props.source,
+                      workId: props.workId,
+                      title: workTitle(),
+                      place: props.place ?? "library",
+                    });
+                  }}
+                >
+                  <View style={flex1}>
+                    <Txt kind="title" lines={2}>
+                      {workTitle()}
+                    </Txt>
+                    <Txt tone="muted">{novel()?.writer ?? ""}</Txt>
+                    <Txt kind="small" tone="muted">
+                      {`${novel()?.end === 1 ? "完結済" : "連載中"} 全${lastEpisode()}話${updatedLabel()}`}
+                    </Txt>
+                  </View>
+                  <IconButton icon="caretRight" label="作品の詳細" onPress={() => toc.set(false)} />
+                </View>
+              </Inset>
+              <View style={divider()} />
+            </View>
+            <Scroll style={flex1} contentOffset={{ y: Math.max(0, (episode() - 2) * 56) }}>
+              <Each of={work()?.episodes ?? []} key={(e) => e.index}>
+                {(e) => (
+                  <View
+                    accessibilityLabel={titleOf(e().index)}
+                    style={{
+                      ...row,
+                      gap: space.md,
+                      height: space.xl * 2 + space.sm,
+                      paddingLeft: space.lg,
+                      paddingRight: space.lg,
+                    }}
+                    onPress={() => {
+                      toc.set(false);
+                      if (flow()) goEpisode(e().index, false);
+                      else turnTo(e().index);
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: space.sm,
+                        height: space.sm,
+                        borderRadius: space.xs,
+                        backgroundColor:
+                          e().index === episode() ? siteColor("kakuyomu") : "transparent",
+                      }}
+                    />
+                    <Txt tone={tocTone(e().index)} lines={1}>
+                      {titleOf(e().index)}
+                    </Txt>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
           </View>
         </If>
       </View>
