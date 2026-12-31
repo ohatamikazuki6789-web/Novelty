@@ -44,6 +44,8 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
   const order = signal("new");
   const serialStatus = signal("");
   const charRange = signal("");
+  const charMin = signal("");
+  const charMax = signal("");
   const formOpen = signal(false);
   const shown = signal(false);
   const items = signal<data.Novel[]>([]);
@@ -52,6 +54,16 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
   const loading = signal(false);
   const error = signal<data.AppError | null>(null);
   let generation = 0;
+
+  // Free entry (in characters) wins over the preset when either bound is given.
+  const charCountRange = () => {
+    const bound = (text: string) => text.replace(/[^0-9]/g, "");
+    let low = bound(charMin());
+    let high = bound(charMax());
+    if (low === "" && high === "") return charRange() === "" ? null : charRange();
+    if (low !== "" && high !== "" && Number(low) > Number(high)) [low, high] = [high, low];
+    return `${low}-${high}`;
+  };
 
   const run = (reset: boolean) => {
     formOpen.set(false);
@@ -93,7 +105,7 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
               type: novelType() === "" ? null : novelType(),
               order: order(),
               serialStatus: serialStatus() === "" ? null : serialStatus(),
-              totalCharacterCountRange: charRange() === "" ? null : charRange(),
+              totalCharacterCountRange: charCountRange(),
             },
             nextPage,
           );
@@ -125,7 +137,6 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
     source.set(src);
     if (src === "narou") {
       serialStatus.set("");
-      charRange.set("");
     } else {
       title.set(false);
       ex.set(false);
@@ -164,6 +175,8 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
     order,
     serialStatus,
     charRange,
+    charMin,
+    charMax,
     formOpen,
     shown,
     items,
@@ -198,6 +211,8 @@ export function SearchForm(props: { search: Search }) {
     order,
     serialStatus,
     charRange,
+    charMin,
+    charMax,
     formOpen,
     run,
   } = props.search;
@@ -222,10 +237,15 @@ export function SearchForm(props: { search: Search }) {
 
   const charItems = [
     { value: "", title: "指定なし" },
-    { value: "-20000", title: "〜2万字" },
-    { value: "20000-100000", title: "2万〜10万字" },
-    { value: "100000-", title: "10万字〜" },
-    { value: "500000-", title: "50万字〜" },
+    { value: "-10000", title: "〜1万字" },
+    { value: "10000-30000", title: "1万〜3万字" },
+    { value: "30000-50000", title: "3万〜5万字" },
+    { value: "50000-100000", title: "5万〜10万字" },
+    { value: "100000-200000", title: "10万〜20万字" },
+    { value: "200000-300000", title: "20万〜30万字" },
+    { value: "300000-500000", title: "30万〜50万字" },
+    { value: "500000-1000000", title: "50万〜100万字" },
+    { value: "1000000-", title: "100万字〜" },
   ];
 
   return (
@@ -290,6 +310,24 @@ export function SearchForm(props: { search: Search }) {
                 onChange={({ value }) => genreId.set(value)}
                 items={genreItems()}
               />
+              <SelectField
+                label="文字数"
+                value={charRange()}
+                onChange={({ value }) => charRange.set(value)}
+                items={charItems}
+              />
+              <Field
+                label="文字数の下限（字）"
+                value={charMin()}
+                onChange={({ value }) => charMin.set(value)}
+                placeholder="自由入力。例：50000"
+              />
+              <Field
+                label="文字数の上限（字）"
+                value={charMax()}
+                onChange={({ value }) => charMax.set(value)}
+                placeholder="自由入力。例：200000"
+              />
               {source() === "narou" ? (
                 <>
                   <SelectField
@@ -318,12 +356,6 @@ export function SearchForm(props: { search: Search }) {
                     value={serialStatus()}
                     onChange={({ value }) => serialStatus.set(value)}
                     items={serialItems}
-                  />
-                  <SelectField
-                    label="文字数"
-                    value={charRange()}
-                    onChange={({ value }) => charRange.set(value)}
-                    items={charItems}
                   />
                 </>
               )}

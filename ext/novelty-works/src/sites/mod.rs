@@ -137,6 +137,7 @@ pub fn search(query: &SearchInput, page: i32) -> String {
                 ("genre", query.genre_id.clone()),
                 ("type", query.kind.clone()),
                 ("order", query.order.clone()),
+                ("length", query.total_character_count_range.clone()),
             ];
             params.extend(narou_page(page));
             address(NAROU_API, &params)
@@ -302,6 +303,19 @@ mod tests {
         };
         assert!(
             search(&words, 1).contains("word=%E7%95%B0%E4%B8%96%E7%95%8C+%E8%BB%A2%E7%94%9F&out")
+        );
+        let length = SearchInput {
+            total_character_count_range: Some("50000-200000".to_owned()),
+            ..SearchInput::default()
+        };
+        assert!(search(&length, 1).contains("length=50000-200000"));
+        let kakuyomu_length = SearchInput {
+            source: Source::Kakuyomu,
+            total_character_count_range: Some("-10000".to_owned()),
+            ..SearchInput::default()
+        };
+        assert!(
+            search(&kakuyomu_length, 1).contains("total_character_count_range=-10000")
         );
     }
 
