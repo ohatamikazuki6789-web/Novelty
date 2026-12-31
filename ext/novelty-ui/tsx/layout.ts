@@ -115,9 +115,12 @@ export const badgeDone = () =>
     alignSelf: "flex-start",
   });
 /** Colored band between episodes / at a work's head. */
-export const band = (color: string) => look({ backgroundColor: color, height: 6 });
+export const band = (color: string) =>
+  look({ backgroundColor: color, height: 6, alignSelf: "stretch", width: "100%" });
 export const episodeBand = () =>
   look({
+    alignSelf: "stretch",
+    width: "100%",
     backgroundColor: token("card"),
     borderTopWidth: 1,
     borderBottomWidth: 1,

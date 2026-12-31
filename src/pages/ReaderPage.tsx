@@ -176,6 +176,10 @@ export function ReaderPage(props: {
   const move = (delta: 1 | -1) => {
     if (!(delta > 0 ? canNext() : canPrev())) return;
     const target = episode() + delta;
+    if (snap()) {
+      goEpisode(target, delta < 0);
+      return;
+    }
     if (!flow()) {
       turnTo(target);
       return;
@@ -193,6 +197,20 @@ export function ReaderPage(props: {
 
   /** Scrolling down goes on into the next episode: a column of them, set horizontally. */
   const flow = () => settings().isContinuousScroll && !sr();
+  /** Parted episodes: the scroll stops at the end of one, and a strong pull goes on. */
+  const snap = () => flow() && settings().isEpisodeSnap;
+  let pendingAtEnd = false;
+  const goEpisode = (target: number, atEnd: boolean) => {
+    pendingAtEnd = atEnd;
+    range.set([target]);
+    blocks.clear();
+    restored = true;
+    want(target);
+    if (target < lastEpisode()) want(target + 1);
+    episode.set(target);
+    announce(titleOf(target));
+    if (!atEnd) flowScroll?.scrollTo({ y: 0, animated: false });
+  };
   const range = signal<number[]>([props.episode]);
   const blocks = new Map<number, { height: number }>();
   /** Where a block starts: the heights of those before it (the button above shifts all alike). */
@@ -206,6 +224,7 @@ export function ReaderPage(props: {
   let restored = false;
   let prepending: number | null = null;
   const flowAppend = () => {
+    if (snap()) return;
     const end = range().at(-1) ?? episode();
     if (end >= lastEpisode()) return;
     range.set([...range(), end + 1]);
@@ -213,6 +232,10 @@ export function ReaderPage(props: {
     if (end + 1 < lastEpisode()) want(end + 2); // The one after is on its way before it is reached.
   };
   const flowPrepend = () => {
+    if (snap()) {
+      if (canPrev()) goEpisode(episode() - 1, true);
+      return;
+    }
     const start = range()[0];
     if (start === undefined || start <= 1) return;
     prepending = start - 1;
@@ -241,6 +264,13 @@ export function ReaderPage(props: {
   };
   const flowBlock = (index: number, height: number) => {
     blocks.set(index, { height });
+    if (snap() && index === episode() && pendingAtEnd) {
+      pendingAtEnd = false;
+      flowScroll?.scrollTo({
+        y: Math.max(0, yOf(index) + height - room().height),
+        animated: false,
+      });
+    }
     if (prepending === index) {
       prepending = null;
       flowScroll?.scrollTo({ y: flowOffset + height, animated: false });
@@ -260,6 +290,39 @@ export function ReaderPage(props: {
   const turnPage = (delta: 1 | -1) => controls.get(episode())?.turnPage(delta);
 
   let touch = { x: 0, y: 0, moved: false };
+  let pulled = false;
+  /** Where the finger was when this stroke first reached an edge: only pulling past it counts. */
+  let edgeY: number | null = null;
+  const PULL = 220;
+  /**
+   * At the end of a parted episode, a strong pull up goes on; at its head, a pull down goes back.
+   * A light scroll or inertia reaching the edge does nothing: the finger must travel PULL further
+   * while already at the edge, in one stroke.
+   */
+  const pull = (pageY: number) => {
+    if (!snap() || pulled) return;
+    const view = room().height;
+    const bottom = FLOW_HEAD + (blocks.get(episode())?.height ?? 0);
+    const maxOffset = Math.max(0, bottom - view);
+    const atEnd = flowOffset >= maxOffset - 4;
+    const atHead = flowOffset <= 4;
+    if (!atEnd && !atHead) {
+      edgeY = null;
+      return;
+    }
+    if (edgeY === null) {
+      edgeY = pageY;
+      return;
+    }
+    const dy = pageY - edgeY;
+    if (atEnd && dy < -PULL && canNext()) {
+      pulled = true;
+      goEpisode(episode() + 1, false);
+    } else if (atHead && dy > PULL && canPrev()) {
+      pulled = true;
+      goEpisode(episode() - 1, true);
+    }
+  };
   /** The middle shows the bar. The sides turn pages, and episodes where there are none. */
   const tap = (x: number, width: number) => {
     if (sr() || width <= 0 || touch.moved) return;
@@ -334,9 +397,12 @@ export function ReaderPage(props: {
         style={screen()}
         onTouchStartCapture={(e) => {
           touch = { x: e.pageX, y: e.pageY, moved: false };
+          pulled = false;
+          edgeY = null;
         }}
         onTouchMoveCapture={(e) => {
           if (Math.hypot(e.pageX - touch.x, e.pageY - touch.y) > 8) touch.moved = true;
+          pull(e.pageY);
         }}
       >
         <If when={flow()}>
@@ -357,6 +423,9 @@ export function ReaderPage(props: {
                     <Txt kind="small" tone="accent" strong>
                       前のエピソード ↑
                     </Txt>
+                    <If when={snap()}>
+                      <Txt tone="muted">強く下に引っ張ると前の話へ戻ります</Txt>
+                    </If>
                     <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
                   </Inset>
                 </View>
@@ -364,7 +433,10 @@ export function ReaderPage(props: {
             </View>
             <Each of={range()} key={(index) => index}>
               {(index) => (
-                <View onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}>
+                <View
+                  style={{ alignSelf: "stretch", width: "100%" }}
+                  onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}
+                >
                   <View style={band(siteColor(props.source))} />
                   <Inset>
                     <Txt kind="small" tone="accent" strong>
@@ -399,6 +471,14 @@ export function ReaderPage(props: {
                           次のエピソード ↓
                         </Txt>
                         <Txt kind="title">{titleOf(index() + 1)}</Txt>
+                        <If when={snap()}>
+                          <Txt tone="muted">強く上に引っ張ると次の話へ進みます</Txt>
+                          <Button
+                            label="次の話へ"
+                            variant="secondary"
+                            onPress={() => goEpisode(index() + 1, false)}
+                          />
+                        </If>
                       </Inset>
                     </View>
                   </If>

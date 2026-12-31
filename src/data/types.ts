@@ -18,6 +18,8 @@ export interface Settings {
   isPageFlip: boolean;
   /** Scrolling down goes on into the next episode, set horizontally. */
   isContinuousScroll: boolean;
+  /** Episodes are parted: a strong pull at the end goes on to the next, instead of running into it. */
+  isEpisodeSnap: boolean;
   readerFont: "mincho" | "gothic";
   readerBackground: "system" | "white" | "black" | "kinari";
   isRubyEnabled: boolean;
