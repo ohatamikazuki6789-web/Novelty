@@ -134,9 +134,19 @@ impl Shelf {
     }
 
     async fn fetch(&self, address: String) -> Result<String, String> {
-        (self.0.outside.fetch)(address)
+        let text = (self.0.outside.fetch)(address.clone())
             .await
-            .map_err(|e| unread("通信", &e))
+            .map_err(|e| unread("通信", &e))?;
+        // Nocturne's age check answers instead of the page when it is not passed:
+        // say so, rather than read it as a work with no episodes.
+        if address.starts_with("https://novel18.syosetu.com/")
+            && text.contains("ageauth")
+            && !text.contains("p-novel__text")
+            && !text.contains("p-eplist__sublist")
+        {
+            return Err(unread("年齢確認", "ノクターンの年齢確認を通れませんでした"));
+        }
+        Ok(text)
     }
 
     fn changed(&self, key: &Key) {

@@ -112,6 +112,8 @@ export const SOURCE_LABELS: Record<Source, string> = {
 };
 
 export function genreName(source: Source, genreId?: string | null): string {
+  // Nocturne works have no genre to name.
+  if (source === "nocturne") return "";
   if (!genreId || genreId === "-1") return "不明";
   return GENRES[source].find((g) => g.id === genreId)?.name ?? "不明";
 }
