@@ -219,16 +219,18 @@ impl Shelf {
         Ok(())
     }
 
-    async fn narou_part(&self, key: &Key, part: i32, short: bool) -> Result<Vec<Value>, String> {
-        let address = sites::narou_part(&key.1, part);
+    async fn syosetu_part(&self, key: &Key, part: i32, short: bool) -> Result<Vec<Value>, String> {
+        let address = sites::syosetu_part(key.0, &key.1, part);
         if short {
             return Ok(vec![serde_json::json!({ "index": 1, "url": address })]);
         }
         let html = self.fetch(address).await?;
-        Ok(match crate::sites::pages::narou_parse_episodes(&html) {
-            Value::Array(episodes) => episodes,
-            _ => Vec::new(),
-        })
+        Ok(
+            match crate::sites::pages::narou_parse_episodes_on(&html, sites::read_host(key.0)) {
+                Value::Array(episodes) => episodes,
+                _ => Vec::new(),
+            },
+        )
     }
 
     async fn kakuyomu_contents(&self, key: &Key, page: &str) -> Result<Vec<Value>, String> {
@@ -259,11 +261,12 @@ impl Shelf {
     /// When the site does not answer. A work it no longer has is marked so.
     pub async fn refresh(&self, key: &Key) -> Result<(), String> {
         let (info, contents) = match key.0 {
-            Source::Narou => {
+            Source::Narou | Source::Nocturne => {
                 let short = self.work(key).await.ok().and_then(|work| is_short(&work));
                 let info = async {
                     let text = self.fetch(sites::work(key.0, &key.1)).await?;
-                    let found = sites::read_narou_list(&text).map_err(|e| unread("作品", &e))?;
+                    let found =
+                        sites::read_narou_list(key.0, &text).map_err(|e| unread("作品", &e))?;
                     found
                         .novels
                         .into_iter()
@@ -271,11 +274,11 @@ impl Shelf {
                         .ok_or_else(|| NOT_FOUND.to_owned())
                 };
                 if let Some(short) = short {
-                    join(info, self.narou_part(key, 1, short)).await
+                    join(info, self.syosetu_part(key, 1, short)).await
                 } else {
                     let info = info.await;
                     let short = info.as_ref().is_ok_and(|novel| novel["novelType"] == 2);
-                    let contents = self.narou_part(key, 1, short).await;
+                    let contents = self.syosetu_part(key, 1, short).await;
                     (info, contents)
                 }
             }
@@ -311,7 +314,9 @@ impl Shelf {
             let asked = async move {
                 let short = this.work(&key).await.ok().and_then(|work| is_short(&work));
                 let found = match key.0 {
-                    Source::Narou => this.narou_part(&key, part, short == Some(true)).await?,
+                    Source::Narou | Source::Nocturne => {
+                        this.syosetu_part(&key, part, short == Some(true)).await?
+                    }
                     Source::Kakuyomu => {
                         let page = this.fetch(sites::work(key.0, &key.1)).await?;
                         this.kakuyomu_contents(&key, &page).await?
@@ -358,7 +363,9 @@ impl Shelf {
 
     async fn ask(&self, key: &Key, meta: &EpisodeMeta, short: bool) -> Result<Text, String> {
         let address = match key.0 {
-            Source::Narou => sites::narou_episode(&key.1, meta.index, short),
+            Source::Narou | Source::Nocturne => {
+                sites::syosetu_episode(key.0, &key.1, meta.index, short)
+            }
             Source::Kakuyomu => meta
                 .url
                 .clone()
@@ -760,7 +767,7 @@ impl Shelf {
     /// When the site does not answer.
     pub async fn author(&self, user_id: i64) -> Result<Vec<Novel>, String> {
         let text = self.fetch(sites::author(user_id)).await?;
-        sites::read_narou_list(&text)
+        sites::read_narou_list(Source::Narou, &text)
             .map(|found| self.remember(found.novels))
             .map_err(|e| unread("作者", &e))
     }

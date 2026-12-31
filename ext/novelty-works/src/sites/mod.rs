@@ -11,6 +11,29 @@ use crate::types::{RankingInput, SearchInput, Source};
 pub const NAROU_OF: &str = "t-n-u-w-s-bg-g-k-gf-gl-nt-e-ga-l-ti-i-ir-ibl-igl-izk-its-iti-gp-dp-wp-mp-qp-yp-f-imp-r-a-ah-sa-ka-nu-ua";
 
 const NAROU_API: &str = "https://api.syosetu.com/novelapi/api/";
+/// The R18 API: Nocturne (and its sisters, which this app does not list).
+const NOCTURNE_API: &str = "https://api.syosetu.com/novel18api/api/";
+/// The fields asked of the R18 API: the ones it has of [`NAROU_OF`], plus the site (`ng`).
+pub const NOCTURNE_OF: &str = "t-n-w-s-ng-k-gf-gl-nt-e-ga-l-ti-i-ibl-igl-izk-its-iti-gp-dp-wp-mp-qp-yp-f-imp-r-a-ah-sa-ka-nu-ua";
+
+const fn api_of(source: Source) -> &'static str {
+    match source {
+        Source::Nocturne => NOCTURNE_API,
+        _ => NAROU_API,
+    }
+}
+
+const fn of_of(source: Source) -> &'static str {
+    match source {
+        Source::Nocturne => NOCTURNE_OF,
+        _ => NAROU_OF,
+    }
+}
+
+/// Nocturne alone of the R18 sites (`nocgenre` 1).
+fn nocturne_only(source: Source) -> Option<String> {
+    (source == Source::Nocturne).then(|| "1".to_owned())
+}
 /// Works on one page of a list.
 pub const PAGE: i32 = 20;
 /// Narou's API starts no list past its 2000th work.
@@ -22,7 +45,7 @@ const NAROU_PART: i32 = 100;
 #[must_use]
 pub const fn part_of(source: Source, episode: i32) -> i32 {
     match source {
-        Source::Narou => (episode + NAROU_PART - 1) / NAROU_PART,
+        Source::Narou | Source::Nocturne => (episode + NAROU_PART - 1) / NAROU_PART,
         Source::Kakuyomu => 1,
     }
 }
@@ -61,10 +84,10 @@ fn on(yes: bool) -> Option<String> {
     yes.then(|| "1".to_owned())
 }
 
-fn narou_page(page: i32) -> [(&'static str, Option<String>); 4] {
+fn narou_page(source: Source, page: i32) -> [(&'static str, Option<String>); 4] {
     [
         ("out", Some("json".to_owned())),
-        ("of", Some(NAROU_OF.to_owned())),
+        ("of", Some(of_of(source).to_owned())),
         ("lim", Some(PAGE.to_string())),
         ("st", Some(((page - 1) * PAGE + 1).to_string())),
     ]
@@ -77,21 +100,31 @@ fn from_second(page: i32) -> Option<String> {
 #[must_use]
 pub fn work(source: Source, work_id: &str) -> String {
     match source {
-        Source::Narou => address(
-            NAROU_API,
+        Source::Narou | Source::Nocturne => address(
+            api_of(source),
             &[
                 ("ncode", Some(work_id.to_lowercase())),
+                ("nocgenre", nocturne_only(source)),
                 ("out", Some("json".to_owned())),
-                ("of", Some(NAROU_OF.to_owned())),
+                ("of", Some(of_of(source).to_owned())),
             ],
         ),
         Source::Kakuyomu => format!("https://kakuyomu.jp/works/{work_id}"),
     }
 }
 
+/// Where a Syosetu work is read: Nocturne's pages are on the R18 host.
 #[must_use]
-pub fn narou_part(work_id: &str, part: i32) -> String {
-    let start = format!("https://ncode.syosetu.com/{}/", work_id.to_lowercase());
+pub const fn read_host(source: Source) -> &'static str {
+    match source {
+        Source::Nocturne => "https://novel18.syosetu.com",
+        _ => "https://ncode.syosetu.com",
+    }
+}
+
+#[must_use]
+pub fn syosetu_part(source: Source, work_id: &str, part: i32) -> String {
+    let start = format!("{}/{}/", read_host(source), work_id.to_lowercase());
     if part <= 1 {
         start
     } else {
@@ -100,8 +133,8 @@ pub fn narou_part(work_id: &str, part: i32) -> String {
 }
 
 #[must_use]
-pub fn narou_episode(work_id: &str, episode: i32, short: bool) -> String {
-    let start = narou_part(work_id, 1);
+pub fn syosetu_episode(source: Source, work_id: &str, episode: i32, short: bool) -> String {
+    let start = syosetu_part(source, work_id, 1);
     if short {
         start
     } else {
@@ -126,7 +159,7 @@ pub fn author(user_id: i64) -> String {
 pub fn search(query: &SearchInput, page: i32) -> String {
     let lower = |text: &Option<String>| text.as_ref().map(|text| text.to_lowercase());
     match query.source {
-        Source::Narou => {
+        Source::Narou | Source::Nocturne => {
             let mut params = vec![
                 ("word", query.word.clone()),
                 ("notword", query.notword.clone()),
@@ -134,13 +167,20 @@ pub fn search(query: &SearchInput, page: i32) -> String {
                 ("ex", on(query.ex)),
                 ("keyword", on(query.keyword)),
                 ("wname", on(query.wname)),
-                ("genre", query.genre_id.clone()),
+                // The R18 API has no genre; the site stands in its place.
+                (
+                    "genre",
+                    (query.source == Source::Narou)
+                        .then(|| query.genre_id.clone())
+                        .flatten(),
+                ),
+                ("nocgenre", nocturne_only(query.source)),
                 ("type", query.kind.clone()),
                 ("order", query.order.clone()),
                 ("length", query.total_character_count_range.clone()),
             ];
-            params.extend(narou_page(page));
-            address(NAROU_API, &params)
+            params.extend(narou_page(query.source, page));
+            address(api_of(query.source), &params)
         }
         Source::Kakuyomu => address(
             "https://kakuyomu.jp/search",
@@ -161,12 +201,18 @@ pub fn search(query: &SearchInput, page: i32) -> String {
 #[must_use]
 pub fn ranking(query: &RankingInput, page: i32) -> String {
     match query.source {
-        Source::Narou => {
+        Source::Narou | Source::Nocturne => {
             let mut params = vec![("order", Some(query.path.clone()))];
-            params.extend(narou_page(page));
+            params.extend(narou_page(query.source, page));
             params.push(("type", query.only_ongoing.then(|| "r".to_owned())));
-            params.push(("genre", query.genre_id.clone()));
-            address(NAROU_API, &params)
+            params.push((
+                "genre",
+                (query.source == Source::Narou)
+                    .then(|| query.genre_id.clone())
+                    .flatten(),
+            ));
+            params.push(("nocgenre", nocturne_only(query.source)));
+            address(api_of(query.source), &params)
         }
         Source::Kakuyomu => {
             let genre = query
@@ -215,15 +261,15 @@ fn listed(mut parsed: Value) -> Listed {
 
 /// # Errors
 /// When the page is not what it was.
-pub fn read_narou_list(text: &str) -> Result<Listed, String> {
-    pages::narou_parse_api(text).map(listed)
+pub fn read_narou_list(source: Source, text: &str) -> Result<Listed, String> {
+    pages::narou_parse_api_as(text, source.id()).map(listed)
 }
 
 /// # Errors
 /// When the page is not what it was.
 pub fn read_search(source: Source, text: &str) -> Result<Listed, String> {
     match source {
-        Source::Narou => read_narou_list(text),
+        Source::Narou | Source::Nocturne => read_narou_list(source, text),
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
     }
 }
@@ -232,7 +278,7 @@ pub fn read_search(source: Source, text: &str) -> Result<Listed, String> {
 /// When the page is not what it was.
 pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Listed, String> {
     match query.source {
-        Source::Narou => read_narou_list(text).map(|mut found| {
+        Source::Narou | Source::Nocturne => read_narou_list(query.source, text).map(|mut found| {
             found.has_more = narou_goes_on(found.novels.len(), page);
             found
         }),
@@ -254,7 +300,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
 #[must_use]
 pub fn read_episode(source: Source, short: bool, html: &str) -> (String, Option<String>) {
     let (page, elements) = match source {
-        Source::Narou => {
+        Source::Narou | Source::Nocturne => {
             let page = pages::narou_parse_episode(html, short);
             let body = page["bodyHtml"].as_str().unwrap_or_default();
             let elements = bodies::parse_narou_content(body);
@@ -314,9 +360,41 @@ mod tests {
             total_character_count_range: Some("-10000".to_owned()),
             ..SearchInput::default()
         };
+        assert!(search(&kakuyomu_length, 1).contains("total_character_count_range=-10000"));
+        let nocturne = SearchInput {
+            source: Source::Nocturne,
+            word: Some("異世界".to_owned()),
+            genre_id: Some("201".to_owned()),
+            total_character_count_range: Some("50000-200000".to_owned()),
+            ..SearchInput::default()
+        };
+        let asked = search(&nocturne, 1);
         assert!(
-            search(&kakuyomu_length, 1).contains("total_character_count_range=-10000")
+            asked.starts_with("https://api.syosetu.com/novel18api/api/?"),
+            "{asked}"
         );
+        for part in ["nocgenre=1", "length=50000-200000", "-ng-"] {
+            assert!(asked.contains(part), "{part} in {asked}");
+        }
+        assert!(!asked.contains("genre=201"), "{asked}");
+        let nocturne_ranking = RankingInput {
+            source: Source::Nocturne,
+            path: "weeklypoint".to_owned(),
+            only_ongoing: true,
+            ..RankingInput::default()
+        };
+        let asked = ranking(&nocturne_ranking, 1);
+        assert!(asked.contains("novel18api"), "{asked}");
+        assert!(asked.contains("order=weeklypoint"), "{asked}");
+        assert!(asked.contains("nocgenre=1"), "{asked}");
+        assert!(work(Source::Nocturne, "N1AB").contains("novel18api/api/?ncode=n1ab&nocgenre=1"));
+        let listed = read_search(
+            Source::Nocturne,
+            r#"[{"allcount":1},{"title":"T","ncode":"N1AB","noveltype":1,"end":1,"general_all_no":3}]"#,
+        )
+        .unwrap();
+        assert_eq!(listed.novels[0]["source"], "nocturne");
+        assert_eq!(listed.novels[0]["workId"], "n1ab");
     }
 
     #[test]
@@ -326,11 +404,22 @@ mod tests {
             [1, 1, 2]
         );
         assert_eq!(part_of(Source::Kakuyomu, 500), 1);
-        assert_eq!(narou_part("N1AB", 1), "https://ncode.syosetu.com/n1ab/");
-        assert_eq!(narou_part("n1ab", 3), "https://ncode.syosetu.com/n1ab/?p=3");
         assert_eq!(
-            narou_episode("n1ab", 7, true),
+            syosetu_part(Source::Narou, "N1AB", 1),
             "https://ncode.syosetu.com/n1ab/"
+        );
+        assert_eq!(
+            syosetu_part(Source::Narou, "n1ab", 3),
+            "https://ncode.syosetu.com/n1ab/?p=3"
+        );
+        assert_eq!(
+            syosetu_episode(Source::Narou, "n1ab", 7, true),
+            "https://ncode.syosetu.com/n1ab/"
+        );
+        assert_eq!(part_of(Source::Nocturne, 101), 2);
+        assert_eq!(
+            syosetu_episode(Source::Nocturne, "n1ab", 7, false),
+            "https://novel18.syosetu.com/n1ab/7/"
         );
         assert!(narou_goes_on(20, 99) && !narou_goes_on(20, 100) && !narou_goes_on(19, 1));
     }

@@ -25,6 +25,8 @@ export const GENRES: Record<Source, { id: string; name: string }[]> = {
     { id: "9904", name: "リプレイ〔その他〕" },
     { id: "9999", name: "その他〔その他〕" },
   ],
+  // The R18 API has no genre; Nocturne works carry none.
+  nocturne: [],
   kakuyomu: [
     { id: "LOVE_STORY", name: "恋愛" },
     { id: "ROMANCE", name: "ラブコメ" },
@@ -43,6 +45,13 @@ export const GENRES: Record<Source, { id: string; name: string }[]> = {
 
 export const RANKING_TYPES: Record<Source, { id: string; label: string; path: string }[]> = {
   narou: [
+    { id: "d", label: "日間", path: "dailypoint" },
+    { id: "w", label: "週間", path: "weeklypoint" },
+    { id: "m", label: "月間", path: "monthlypoint" },
+    { id: "q", label: "四半期", path: "quarterpoint" },
+    { id: "all", label: "累計", path: "hyoka" },
+  ],
+  nocturne: [
     { id: "d", label: "日間", path: "dailypoint" },
     { id: "w", label: "週間", path: "weeklypoint" },
     { id: "m", label: "月間", path: "monthlypoint" },
@@ -90,10 +99,17 @@ export const NOVEL_ORDERS: Record<string, string> = {
 };
 
 export function buildWorkUrl(source: Source, workId: string): string {
-  return source === "narou"
-    ? `https://ncode.syosetu.com/${workId.toLowerCase()}/`
-    : `https://kakuyomu.jp/works/${workId}`;
+  if (source === "kakuyomu") return `https://kakuyomu.jp/works/${workId}`;
+  const host = source === "nocturne" ? "novel18.syosetu.com" : "ncode.syosetu.com";
+  return `https://${host}/${workId.toLowerCase()}/`;
 }
+
+/** How a site is named on the screens. */
+export const SOURCE_LABELS: Record<Source, string> = {
+  narou: "なろう",
+  kakuyomu: "カクヨム",
+  nocturne: "ノクターン",
+};
 
 export function genreName(source: Source, genreId?: string | null): string {
   if (!genreId || genreId === "-1") return "不明";
@@ -125,5 +141,5 @@ export function metaText(novel: Novel): string {
   const point = novel.allPoint;
   if (point === null || point === undefined) return "";
   const digits = String(point).replace(/\B(?=(\d{3})+$)/g, ",");
-  return novel.source === "narou" ? `${digits}pt` : `★${digits}`;
+  return novel.source === "kakuyomu" ? `★${digits}` : `${digits}pt`;
 }

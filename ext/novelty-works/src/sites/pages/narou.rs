@@ -8,6 +8,12 @@ use crate::content::{decode_entities, strip_tags};
 /// Parses a narou table-of-contents page into episodes JSON.
 #[must_use]
 pub fn narou_parse_episodes(html: &str) -> Value {
+    narou_parse_episodes_on(html, "https://ncode.syosetu.com")
+}
+
+/// As [`narou_parse_episodes`], on a sister site's host (Nocturne's is the R18 one).
+#[must_use]
+pub fn narou_parse_episodes_on(html: &str, host: &str) -> Value {
     let mut episodes = Vec::new();
     let mut pos = 0;
     while let Some(rel) = html[pos..].find("p-eplist__sublist") {
@@ -35,7 +41,7 @@ pub fn narou_parse_episodes(html: &str) -> Value {
             if h.starts_with("http") {
                 h
             } else {
-                format!("https://ncode.syosetu.com{h}")
+                format!("{host}{h}")
             }
         });
         let index = url
@@ -130,7 +136,7 @@ pub fn narou_parse_episode(html: &str, is_short: bool) -> Value {
     json!({"title": title, "index": index, "bodyHtml": body})
 }
 
-fn novel_from_narou(item: &Value) -> Value {
+fn novel_from_narou(item: &Value, source: &str) -> Value {
     let get_str = |k: &str| item.get(k).and_then(Value::as_str).map(decode_entities);
     let get_i64 = |k: &str| {
         item.get(k).and_then(|v| {
@@ -155,7 +161,7 @@ fn novel_from_narou(item: &Value) -> Value {
         _ => String::new(),
     });
     json!({
-        "source": "narou",
+        "source": source,
         "workId": ncode,
         "title": get_str("title"),
         "writer": get_str("writer"),
@@ -193,6 +199,13 @@ fn novel_from_narou(item: &Value) -> Value {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub fn narou_parse_api(text: &str) -> Result<Value, String> {
+    narou_parse_api_as(text, "narou")
+}
+
+/// As [`narou_parse_api`], for a Syosetu sister site whose works are kept apart in the database.
+/// # Errors
+/// Returns an error message when the operation fails.
+pub fn narou_parse_api_as(text: &str, source: &str) -> Result<Value, String> {
     let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let items = match value {
         Value::Array(items) => items,
@@ -206,6 +219,10 @@ pub fn narou_parse_api(text: &str) -> Result<Value, String> {
                 .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
         })
         .unwrap_or(0);
-    let novels: Vec<Value> = items.iter().skip(1).map(novel_from_narou).collect();
+    let novels: Vec<Value> = items
+        .iter()
+        .skip(1)
+        .map(|item| novel_from_narou(item, source))
+        .collect();
     Ok(json!({"allCount": all_count, "novels": novels}))
 }

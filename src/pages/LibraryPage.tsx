@@ -102,6 +102,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
               { value: "", label: "すべて" },
               { value: "narou", label: "なろう" },
               { value: "kakuyomu", label: "カクヨム" },
+              { value: "nocturne", label: "ノクターン" },
             ]}
           >
             <IconButton icon="magnifyingGlass" label="検索" onPress={() => search.ask()} />

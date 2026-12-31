@@ -135,8 +135,9 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
   const switchSource = (src: data.Source) => {
     if (src === source()) return;
     source.set(src);
-    if (src === "narou") {
+    if (src !== "kakuyomu") {
       serialStatus.set("");
+      genreId.set("");
     } else {
       title.set(false);
       ex.set(false);
@@ -263,6 +264,7 @@ export function SearchForm(props: { search: Search }) {
           options={[
             { value: "narou", label: "なろう" },
             { value: "kakuyomu", label: "カクヨム" },
+            { value: "nocturne", label: "ノクターン" },
           ]}
         />
       ) : null}
@@ -278,7 +280,7 @@ export function SearchForm(props: { search: Search }) {
             search
             onSubmit={() => run(true)}
           />
-          {scope === "site" && source() === "narou" ? (
+          {scope === "site" && source() !== "kakuyomu" ? (
             <CheckGroup label="検索対象">
               <CheckRow
                 label="タイトル"
@@ -304,12 +306,14 @@ export function SearchForm(props: { search: Search }) {
           ) : null}
           {scope === "site" ? (
             <>
-              <SelectField
-                label="ジャンル"
-                value={genreId()}
-                onChange={({ value }) => genreId.set(value)}
-                items={genreItems()}
-              />
+              {source() !== "nocturne" ? (
+                <SelectField
+                  label="ジャンル"
+                  value={genreId()}
+                  onChange={({ value }) => genreId.set(value)}
+                  items={genreItems()}
+                />
+              ) : null}
               <SelectField
                 label="文字数"
                 value={charRange()}
@@ -328,7 +332,7 @@ export function SearchForm(props: { search: Search }) {
                 onChange={({ value }) => charMax.set(value)}
                 placeholder="自由入力。例：200000"
               />
-              {source() === "narou" ? (
+              {source() !== "kakuyomu" ? (
                 <>
                   <SelectField
                     label="作品の種類"

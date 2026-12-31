@@ -10,6 +10,7 @@ pub enum Source {
     #[default]
     Narou,
     Kakuyomu,
+    Nocturne,
 }
 
 impl Source {
@@ -19,7 +20,14 @@ impl Source {
         match self {
             Self::Narou => "narou",
             Self::Kakuyomu => "kakuyomu",
+            Self::Nocturne => "nocturne",
         }
+    }
+
+    /// A Syosetu site: Narou or its R18 sister, Nocturne. They share an API shape and pages.
+    #[must_use]
+    pub const fn syosetu(self) -> bool {
+        matches!(self, Self::Narou | Self::Nocturne)
     }
 }
 

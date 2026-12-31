@@ -363,7 +363,7 @@ export function DetailPage(props: {
         )}
         <Txt kind="small" tone="muted">
           {[
-            n.source === "narou" ? "なろう" : "カクヨム",
+            data.SOURCE_LABELS[n.source],
             data.statusLabel(n),
             isShort() ? "" : `全${totalEpisodes()}話`,
             data.genreName(n.source, n.genreId),

@@ -9,7 +9,10 @@ pub use kakuyomu::{
     kakuyomu_parse_episode, kakuyomu_parse_first_episode, kakuyomu_parse_ranking,
     kakuyomu_parse_search, kakuyomu_parse_toc, kakuyomu_parse_work,
 };
-pub use narou::{narou_parse_api, narou_parse_episode, narou_parse_episodes};
+pub use narou::{
+    narou_parse_api, narou_parse_api_as, narou_parse_episode, narou_parse_episodes,
+    narou_parse_episodes_on,
+};
 
 fn find_between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> {
     let s = hay.find(start)? + start.len();

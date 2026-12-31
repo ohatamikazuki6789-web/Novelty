@@ -18,9 +18,15 @@ struct Held(Shelf);
 impl Default for Held {
     fn default() -> Self {
         Self(Shelf::new(Outside {
-            fetch: Box::new(|address| {
+            fetch: Box::new(|address: String| {
                 async move {
-                    let response = fetch(address).await?;
+                    // Nocturne's pages ask the reader's age first; the cookie is the answer.
+                    let request = if address.starts_with("https://novel18.syosetu.com/") {
+                        HttpRequest::get(address).header("Cookie", "over18=yes")
+                    } else {
+                        HttpRequest::get(address)
+                    };
+                    let response = fetch(request).await?;
                     if response.ok() {
                         Ok(response.text())
                     } else {

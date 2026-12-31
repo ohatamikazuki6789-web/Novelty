@@ -33,15 +33,17 @@ export function FilterPanel(props: {
           />
         </ListGroup>
         <Inset>
-          <SelectField
-            label="ジャンル"
-            value={props.genreId}
-            onChange={({ value }) => props.onChange(props.onlyOngoing, value)}
-            items={[
-              { value: "", title: "指定なし" },
-              ...props.genres.map((g) => ({ value: g.id, title: g.name })),
-            ]}
-          />
+          {props.genres.length > 0 ? (
+            <SelectField
+              label="ジャンル"
+              value={props.genreId}
+              onChange={({ value }) => props.onChange(props.onlyOngoing, value)}
+              items={[
+                { value: "", title: "指定なし" },
+                ...props.genres.map((g) => ({ value: g.id, title: g.name })),
+              ]}
+            />
+          ) : null}
           <View style={actions}>
             <Button label="リセット" variant="text" onPress={() => props.onChange(false, "")} />
             <Button label="閉じる" variant="secondary" onPress={props.onClose} />
