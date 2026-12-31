@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS novels (
   monthly_point INTEGER,
   quarter_point INTEGER,
   yearly_point INTEGER,
-  general_all_no INTEGER,
+  general_all_no INTEGER, total_chars INTEGER,
   novel_updated_at TEXT,
   cached_at INTEGER,
   is_private INTEGER NOT NULL DEFAULT 0,
