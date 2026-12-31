@@ -64,6 +64,7 @@ pub struct Novel {
     pub last_episode_id: Option<i32>,
     pub viewed_at: Option<f64>,
     pub updated_at: Option<f64>,
+    pub novel_updated_at: Option<String>,
     #[serde(deserialize_with = "flag")]
     #[prop(default)]
     pub is_private: bool,

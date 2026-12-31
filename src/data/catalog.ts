@@ -145,3 +145,28 @@ export function metaText(novel: Novel): string {
   const digits = String(point).replace(/\B(?=(\d{3})+$)/g, ",");
   return novel.source === "kakuyomu" ? `★${digits}` : `${digits}pt`;
 }
+
+/** "6日前" / "12月25日" / "2021年8月17日", as Kakuyomu's my page tells an update. */
+export function updatedLabel(novel: Novel, now = Date.now()): string {
+  const raw = novel.novelUpdatedAt;
+  if (!raw) return "";
+  const at = Date.parse(raw.replace(" ", "T"));
+  if (Number.isNaN(at)) return "";
+  const days = Math.floor((now - at) / 86_400_000);
+  const d = new Date(at);
+  let when: string;
+  if (days <= 0) when = "今日";
+  else if (days === 1) when = "昨日";
+  else if (days < 30) when = `${days}日前`;
+  else if (d.getFullYear() === new Date(now).getFullYear())
+    when = `${d.getMonth() + 1}月${d.getDate()}日`;
+  else when = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${when} 更新`;
+}
+
+/** "連載中 296話" / "完結済 242話" / "短編". */
+export function serialLabel(novel: Novel): string {
+  const total = novel.generalAllNo ?? 0;
+  if (novel.novelType === 2 || total <= 1) return "短編";
+  return `${novel.end === 1 ? "連載中" : "完結済"} ${total.toLocaleString()}話`;
+}

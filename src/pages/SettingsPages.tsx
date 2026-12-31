@@ -37,6 +37,34 @@ export function ReaderSettingsPage() {
             }}
           />
         </ListGroup>
+        <ListGroup title="フォント">
+          <RadioRows
+            label="フォント"
+            options={[
+              { value: "mincho", title: "あ　明朝" },
+              { value: "gothic", title: "あ　ゴシック体" },
+            ]}
+            value={s().readerFont}
+            onChange={({ value }) => {
+              void updateSetting("readerFont", value);
+            }}
+          />
+        </ListGroup>
+        <ListGroup title="背景色">
+          <RadioRows
+            label="背景色"
+            options={[
+              { value: "system", title: "テーマに合わせる" },
+              { value: "white", title: "白" },
+              { value: "black", title: "黒" },
+              { value: "kinari", title: "生成り" },
+            ]}
+            value={s().readerBackground}
+            onChange={({ value }) => {
+              void updateSetting("readerBackground", value);
+            }}
+          />
+        </ListGroup>
         <ListGroup title="レイアウト">
           <SwitchRow
             title="スクロールで次の話へ"

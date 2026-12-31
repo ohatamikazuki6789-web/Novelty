@@ -18,6 +18,8 @@ export interface Settings {
   isPageFlip: boolean;
   /** Scrolling down goes on into the next episode, set horizontally. */
   isContinuousScroll: boolean;
+  readerFont: "mincho" | "gothic";
+  readerBackground: "system" | "white" | "black" | "kinari";
   isRubyEnabled: boolean;
   isOfflineMode: boolean;
   /** Versions that are not the latest release yet are offered too. */

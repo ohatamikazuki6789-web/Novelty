@@ -82,3 +82,53 @@ export const card = () =>
     boxShadow: shadow,
     overflow: "hidden",
   });
+
+/** Accent blue: links, selection, unread badges. */
+export const ACCENT = () => token("primary");
+export const accentText = () => look({ color: ACCENT() });
+/** A thin rule between entries. */
+export const divider = () =>
+  look({ height: 1, backgroundColor: line(), marginLeft: space.lg, marginRight: space.lg });
+/** Outlined badge, as Kakuyomu's unread count. */
+export const badge = () =>
+  look({
+    borderWidth: 1,
+    borderColor: ACCENT(),
+    borderRadius: 6,
+    borderCurve: "continuous",
+    paddingLeft: space.sm,
+    paddingRight: space.sm,
+    paddingTop: 2,
+    paddingBottom: 2,
+    alignSelf: "flex-start",
+  });
+/** Filled badge for a work read to the latest episode. */
+export const badgeDone = () =>
+  look({
+    backgroundColor: ACCENT(),
+    borderRadius: 6,
+    borderCurve: "continuous",
+    paddingLeft: space.sm,
+    paddingRight: space.sm,
+    paddingTop: 2,
+    paddingBottom: 2,
+    alignSelf: "flex-start",
+  });
+/** Colored band between episodes / at a work's head. */
+export const band = (color: string) => look({ backgroundColor: color, height: 6 });
+export const episodeBand = () =>
+  look({
+    backgroundColor: token("card"),
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderTopColor: line(),
+    borderBottomColor: line(),
+    paddingTop: space.md,
+    paddingBottom: space.md,
+  });
+/** Reader paper colors. */
+export const readerPaper = (hex: string) => look({ flex: 1, backgroundColor: hex });
+export const siteColor = (source: string) => token(source);
+
+export const readerColors = (name: string): { bg: string; ink: string } | null =>
+  name === "system" ? null : { bg: token(`reader-${name}`), ink: token(`reader-${name}-ink`) };

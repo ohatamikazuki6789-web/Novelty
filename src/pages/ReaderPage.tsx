@@ -12,8 +12,11 @@ import {
   type Signal,
 } from "nsh";
 import {
+  band,
   Button,
+  divider,
   duration,
+  episodeBand,
   flex1,
   IconButton,
   Inset,
@@ -22,6 +25,7 @@ import {
   row,
   screen,
   Scroll,
+  siteColor,
   space,
   Txt,
   View,
@@ -348,19 +352,29 @@ export function ReaderPage(props: {
           >
             <View style={{ height: FLOW_HEAD }}>
               <If when={(range()[0] ?? 1) > 1}>
-                <Inset>
-                  <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
-                </Inset>
+                <View style={episodeBand()}>
+                  <Inset>
+                    <Txt kind="small" tone="accent" strong>
+                      前のエピソード ↑
+                    </Txt>
+                    <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
+                  </Inset>
+                </View>
               </If>
             </View>
             <Each of={range()} key={(index) => index}>
               {(index) => (
                 <View onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}>
+                  <View style={band(siteColor(props.source))} />
                   <Inset>
-                    <Txt role="header" accessibilityLevel={1} kind="title">
+                    <Txt kind="small" tone="accent" strong>
+                      {`第${index()}話`}
+                    </Txt>
+                    <Txt role="header" accessibilityLevel={1} kind="headline">
                       {titleOf(index())}
                     </Txt>
                   </Inset>
+                  <View style={divider()} />
                   <EpisodeSheet
                     title={titleOf(index())}
                     work={props}
@@ -378,6 +392,16 @@ export function ReaderPage(props: {
                     footer={footer}
                     flow
                   />
+                  <If when={index() < lastEpisode()}>
+                    <View style={episodeBand()}>
+                      <Inset>
+                        <Txt kind="small" tone="accent" strong>
+                          次のエピソード ↓
+                        </Txt>
+                        <Txt kind="title">{titleOf(index() + 1)}</Txt>
+                      </Inset>
+                    </View>
+                  </If>
                 </View>
               )}
             </Each>

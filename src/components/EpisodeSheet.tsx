@@ -21,15 +21,19 @@ import {
   Pill,
   row,
   Scroll,
+  readerColors,
+  readerPaper,
   sheet as page,
   space,
   Txt,
   View,
 } from "novelty-ui";
 import GenEiKoburi from "../../assets/fonts/GenEiKoburiMin6-R.ttf";
+import PlexSans from "../../assets/fonts/IBMPlexSansJP-Regular.ttf";
 import type { AppError } from "../data";
 import { extentOf, nav, settings, spokenOf, type WorkId } from "../store";
 
+const paperInk = () => readerColors(settings().readerBackground)?.ink ?? color.fg();
 const pair = { ...row, gap: space.sm } satisfies Layout;
 const onPaper = {
   pointerEvents: "none",
@@ -176,8 +180,8 @@ export function EpisodeSheet(props: {
           setting={setting()}
           start={canvasStart()}
           screen={screen()}
-          font={GenEiKoburi}
-          color={color.fg()}
+          font={settings().readerFont === "gothic" ? PlexSans : GenEiKoburi}
+          color={paperInk()}
         />
       </View>
     </View>
@@ -211,7 +215,16 @@ export function EpisodeSheet(props: {
         />
       </If>
       <If when={written()}>
-        <View style={page(props.flow ? 0 : props.top)}>
+        <View
+          style={
+            readerColors(settings().readerBackground)
+              ? [
+                  page(props.flow ? 0 : props.top),
+                  readerPaper(readerColors(settings().readerBackground)?.bg ?? ""),
+                ]
+              : page(props.flow ? 0 : props.top)
+          }
+        >
           <If when={props.flow === true && extent() !== null}>
             <View style={{ height: textLength() }}>{text()}</View>
           </If>

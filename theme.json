@@ -11,7 +11,17 @@
       "border": "#D2D2CE",
       "card": "#EFEEE8",
       "accent": "#E4E3DE",
-      "destructive": "#934747"
+      "destructive": "#934747",
+      "primary": "#0070C0",
+      "narou": "#1B7F5A",
+      "kakuyomu": "#F26522",
+      "nocturne": "#7B3FA0",
+      "reader-white": "#FFFFFF",
+      "reader-white-ink": "#1B262C",
+      "reader-black": "#000000",
+      "reader-black-ink": "#FAF8F2",
+      "reader-kinari": "#F5EFE0",
+      "reader-kinari-ink": "#2B2620"
     },
     "dark": {
       "background": "#1B262C",
@@ -20,7 +30,17 @@
       "border": "#434C50",
       "card": "#263136",
       "accent": "#313B40",
-      "destructive": "#E4A3A3"
+      "destructive": "#E4A3A3",
+      "primary": "#4DA3FF",
+      "narou": "#3EC98F",
+      "kakuyomu": "#FF8A50",
+      "nocturne": "#B07BD8",
+      "reader-white": "#FFFFFF",
+      "reader-white-ink": "#1B262C",
+      "reader-black": "#000000",
+      "reader-black-ink": "#FAF8F2",
+      "reader-kinari": "#F5EFE0",
+      "reader-kinari-ink": "#2B2620"
     }
   }
 }

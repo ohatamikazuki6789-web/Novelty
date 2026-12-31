@@ -1,5 +1,17 @@
 import type { JSX } from "nsh";
-import { Entry, type EntryChoice, EntryTitle, Txt, View } from "novelty-ui";
+import {
+  badge,
+  badgeDone,
+  divider,
+  Entry,
+  type EntryChoice,
+  EntryTitle,
+  row,
+  space,
+  Txt,
+  View,
+  type Layout,
+} from "novelty-ui";
 import type { Novel } from "../data";
 import { openWork, titleKey, type Place } from "../store";
 
@@ -16,6 +28,12 @@ export function NovelTile(props: {
   about?: string;
   /** What is to be known of it at a glance. */
   note?: string;
+  /** Unread badge text, outlined in accent blue. */
+  unread?: string;
+  /** Read to the latest episode. */
+  done?: boolean;
+  /** "連載中 296話 ・ 6日前 更新" under the writer. */
+  meta?: string;
   /** Opens the work's page when unset. */
   onPress?: () => void;
   menu?: readonly EntryChoice[];
@@ -25,22 +43,46 @@ export function NovelTile(props: {
   const about = () => props.about ?? props.novel.writer ?? "";
   const name = () => (props.named === false ? undefined : titleKey(props.novel, props.place));
   return (
-    <Entry
-      title={title()}
-      label={[title(), about(), props.note].filter((part) => part).join("。")}
-      note={props.note}
-      menu={props.menu}
-      onPress={() => (props.onPress ?? (() => openWork(props.novel, props.place)))()}
-    >
-      <View testID={name()} sharedBounds={name()}>
-        <EntryTitle lines={3}>{title()}</EntryTitle>
-      </View>
-      <If when={about() !== ""}>
-        <Txt kind="small" tone="muted" lines={1}>
-          {about()}
-        </Txt>
-      </If>
-      {props.children}
-    </Entry>
+    <View>
+      <Entry
+        title={title()}
+        label={[title(), about(), props.note].filter((part) => part).join("。")}
+        note={props.note}
+        menu={props.menu}
+        onPress={() => (props.onPress ?? (() => openWork(props.novel, props.place)))()}
+      >
+        <View testID={name()} sharedBounds={name()}>
+          <EntryTitle lines={3}>{title()}</EntryTitle>
+        </View>
+        <If when={about() !== ""}>
+          <Txt kind="small" tone="muted" lines={1}>
+            {about()}
+          </Txt>
+        </If>
+        <If when={props.meta !== undefined && props.meta !== ""}>
+          <View style={{ ...row, gap: space.sm } satisfies Layout}>
+            <If when={props.unread !== undefined}>
+              <View style={badge()}>
+                <Txt kind="small" tone="accent" strong>
+                  {props.unread ?? ""}
+                </Txt>
+              </View>
+            </If>
+            <If when={props.done === true}>
+              <View style={badge()}>
+                <Txt kind="small" tone="muted" strong>
+                  最新話まで読破済み
+                </Txt>
+              </View>
+            </If>
+            <Txt kind="small" tone="muted" lines={1}>
+              {props.meta ?? ""}
+            </Txt>
+          </View>
+        </If>
+        {props.children}
+      </Entry>
+      <View style={divider()} />
+    </View>
   );
 }

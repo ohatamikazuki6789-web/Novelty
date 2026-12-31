@@ -8,8 +8,10 @@ import {
   type ListRef,
 } from "nsh";
 import {
+  band,
   BarAction,
   Button,
+  divider,
   confirmAction,
   duration,
   EmptyState,
@@ -25,6 +27,7 @@ import {
   ReadButton,
   row,
   SectionHeader,
+  siteColor,
   showError,
   space,
   toast,
@@ -525,6 +528,7 @@ export function DetailPage(props: {
           onScroll={(e) => scrolled.set(e.offset.y)}
           header={
             <View>
+              <View style={band(siteColor(props.source))} />
               <Inset gap="xs">
                 {/* There from the first frame, before the page has loaded: the title lands here. */}
                 <View
@@ -537,6 +541,7 @@ export function DetailPage(props: {
                 </View>
                 <View style={{ opacity: rest.opacity }}>{byline()}</View>
               </Inset>
+              <View style={divider()} />
               <View style={{ opacity: rest.opacity }}>
                 {notices()}
                 {body()}
@@ -546,8 +551,8 @@ export function DetailPage(props: {
                 <View style={{ opacity: rest.opacity }}>
                   <SectionHeader title="目次">
                     {unread() > 0 ? (
-                      <Txt kind="small" tone="muted">
-                        {`未読${unread()}`}
+                      <Txt kind="small" tone="accent" strong>
+                        {`未読 ${unread()}話`}
                       </Txt>
                     ) : null}
                     {placeIsFar() ? (

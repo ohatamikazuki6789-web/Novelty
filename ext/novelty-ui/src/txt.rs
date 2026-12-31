@@ -29,6 +29,10 @@ pub enum Tone {
     Inverse,
     /// What deletes, and what failed.
     Destructive,
+    /// Accent blue: links, badges, ratings.
+    Accent,
+    /// On the accent fill.
+    OnAccent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +60,8 @@ impl Tone {
             Self::Muted => muted(),
             Self::Inverse => paper(),
             Self::Destructive => red(),
+            Self::Accent => crate::tokens::accent(),
+            Self::OnAccent => crate::tokens::on_accent(),
         }
     }
 }

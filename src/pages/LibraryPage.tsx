@@ -1,4 +1,4 @@
-import { computed, signal } from "nsh";
+import { computed, effect, signal, untracked } from "nsh";
 import {
   Button,
   confirmAction,
@@ -15,7 +15,7 @@ import * as data from "../data";
 import { FilterPanel } from "../components/FilterPanel";
 import { NovelTile } from "../components/NovelTile";
 import { createSearch, SearchForm, SearchResults } from "../components/Search";
-import { libraryWorks, removeFromLibrary } from "../store";
+import { libraryWorks, refreshWork, removeFromLibrary } from "../store";
 
 async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
   const title = novel.title ?? novel.workId;
@@ -42,7 +42,11 @@ function LibraryEntry(props: { novel: data.Novel }) {
     <NovelTile
       novel={props.novel}
       place="library"
-      note={unread() > 0 ? `未読${unread()}` : undefined}
+      unread={unread() > 0 ? `未読 ${unread().toLocaleString()}話` : undefined}
+      done={unread() === 0 && (props.novel.lastEpisodeId ?? 0) > 0}
+      meta={[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
+        .filter(Boolean)
+        .join(" ・ ")}
       menu={[
         {
           label: "ライブラリから削除",
@@ -68,6 +72,19 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const genreId = signal("");
   const filterOpen = signal(false);
   const search = createSearch(() => props.active, "library");
+  // Fill in episode counts / update dates once, a few at a time, without hammering the sites.
+  let refreshed = false;
+  effect(() => {
+    if (!props.active || refreshed) return;
+    const stale = untracked(libraryWorks)
+      .filter((n) => !n.novelUpdatedAt || !n.generalAllNo)
+      .slice(0, 20);
+    if (stale.length === 0) return;
+    refreshed = true;
+    void (async () => {
+      for (const n of stale) await refreshWork(n).catch(() => undefined);
+    })();
+  });
 
   const shown = computed(() => {
     const [source, genre] = [sourceFilter(), genreId()];

@@ -157,6 +157,13 @@ pub fn wash() -> AdaptiveColor {
 pub fn red() -> AdaptiveColor {
     theme().destructive
 }
+/// Accent blue (#0070C0), readable on both papers.
+pub fn accent() -> AdaptiveColor {
+    theme().primary
+}
+pub fn on_accent() -> AdaptiveColor {
+    hsla(0.0, 0.0, 1.0, 1.0).into()
+}
 /// Lies between the page and what opens over it.
 pub fn scrim(s: StyleRefinement) -> StyleRefinement {
     s.bg(hsla(0.0, 0.0, 0.0, 0.5))
