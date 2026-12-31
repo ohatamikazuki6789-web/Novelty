@@ -7,6 +7,7 @@ import {
   screenReaderEnabled,
   signal,
   untracked,
+  type ScrollRef,
   windowSize,
   type Signal,
 } from "nsh";
@@ -20,7 +21,9 @@ import {
   over,
   row,
   screen,
+  Scroll,
   space,
+  Txt,
   View,
 } from "novelty-ui";
 import * as data from "../data";
@@ -43,6 +46,8 @@ import {
 } from "../store";
 
 const buttons = { ...row, gap: space.sm } satisfies Layout;
+/** The room above a column of episodes, for the way back to the one before. */
+const FLOW_HEAD = space.lg + space.md * 2;
 /** Above the screen while it is not asked for. */
 const slid = (shown: boolean): Layout => ({
   pointerEvents: shown ? "auto" : "none",
@@ -165,7 +170,86 @@ export function ReaderPage(props: {
   const canPrev = () => work() !== undefined && episode() > 1;
   const canNext = () => episode() < lastEpisode();
   const move = (delta: 1 | -1) => {
-    if (delta > 0 ? canNext() : canPrev()) turnTo(episode() + delta);
+    if (!(delta > 0 ? canNext() : canPrev())) return;
+    const target = episode() + delta;
+    if (!flow()) {
+      turnTo(target);
+      return;
+    }
+    if (!range().includes(target)) {
+      range.set([target]);
+      blocks.clear();
+      restored = true;
+      want(target);
+    }
+    episode.set(target);
+    announce(titleOf(target));
+    if (blocks.has(target)) flowScroll?.scrollTo({ y: yOf(target), animated: !reduceMotion() });
+  };
+
+  /** Scrolling down goes on into the next episode: a column of them, set horizontally. */
+  const flow = () => settings().isContinuousScroll && !sr();
+  const range = signal<number[]>([props.episode]);
+  const blocks = new Map<number, { height: number }>();
+  /** Where a block starts: the heights of those before it (the button above shifts all alike). */
+  const yOf = (index: number) =>
+    FLOW_HEAD +
+    range()
+      .slice(0, range().indexOf(index))
+      .reduce((sum, before) => sum + (blocks.get(before)?.height ?? 0), 0);
+  let flowScroll: ScrollRef | undefined;
+  let flowOffset = 0;
+  let restored = false;
+  let prepending: number | null = null;
+  const flowAppend = () => {
+    const end = range().at(-1) ?? episode();
+    if (end >= lastEpisode()) return;
+    range.set([...range(), end + 1]);
+    want(end + 1);
+    if (end + 1 < lastEpisode()) want(end + 2); // The one after is on its way before it is reached.
+  };
+  const flowPrepend = () => {
+    const start = range()[0];
+    if (start === undefined || start <= 1) return;
+    prepending = start - 1;
+    range.set([start - 1, ...range()]);
+    want(start - 1);
+  };
+  const flowScrolled = (offset: number) => {
+    flowOffset = offset;
+    const view = room().height;
+    if (view <= 0) return;
+    const laid = range()
+      .filter((index) => blocks.has(index))
+      .map((index) => [index, { y: yOf(index), height: blocks.get(index)?.height ?? 0 }] as const);
+    const here = [...laid].reverse().find(([, block]) => block.y <= offset + view / 2);
+    if (here) {
+      const [index, block] = here;
+      if (index !== episode()) {
+        episode.set(index);
+        announce(titleOf(index));
+      }
+      const passed = (offset + view - block.y) / Math.max(1, block.height);
+      readOf(index).set(Math.max(0, Math.min(1, passed)));
+    }
+    const bottom = laid.reduce((most, [, block]) => Math.max(most, block.y + block.height), 0);
+    if (bottom > 0 && offset + view > bottom - view * 1.5) flowAppend();
+  };
+  const flowBlock = (index: number, height: number) => {
+    blocks.set(index, { height });
+    if (prepending === index) {
+      prepending = null;
+      flowScroll?.scrollTo({ y: flowOffset + height, animated: false });
+    }
+    if (!restored && index === props.episode && height > room().height) {
+      restored = true;
+      const read = untracked(readOf(index));
+      if (read > 0)
+        flowScroll?.scrollTo({
+          y: Math.max(0, yOf(index) + read * height - room().height),
+          animated: false,
+        });
+    }
   };
 
   const controls = new Map<number, SheetControl>();
@@ -177,6 +261,7 @@ export function ReaderPage(props: {
     if (sr() || width <= 0 || touch.moved) return;
     const side = Math.sign(Math.trunc((x / width - 0.5) / 0.2)) as -1 | 0 | 1;
     if (side === 0) bar.set(!bar());
+    else if (flow()) return;
     else if (!settings().isVertical) move(side);
     else if (settings().isPageFlip) turnPage(side === 1 ? -1 : 1);
   };
@@ -250,36 +335,92 @@ export function ReaderPage(props: {
           if (Math.hypot(e.pageX - touch.x, e.pageY - touch.y) > 8) touch.moved = true;
         }}
       >
-        <EpisodeRow
-          episode={episode()}
-          last={lastEpisode()}
-          axis={settings().isVertical ? "y" : "x"}
-          still={sr()}
-          top={tops().least}
-          titleOf={titleOf}
-          onTurn={turnTo}
-          onLook={(indexes) => want(...indexes)}
-          onStack={() => bar.set(false)}
-        >
-          {(index) => (
-            <EpisodeSheet
-              title={titleOf(index)}
-              work={props}
-              episode={index}
-              sheet={sheets()[index]}
-              onRetry={() => retry(index)}
-              read={readOf(index)}
-              top={tops().least}
-              room={room}
-              numbered={bar()}
-              actions={actions}
-              onAction={(name) => ACTIONS[name]?.()}
-              onTap={tap}
-              control={(control) => controls.set(index, control)}
-              footer={footer}
-            />
-          )}
-        </EpisodeRow>
+        <If when={flow()}>
+          <Scroll
+            ref={(it: ScrollRef) => {
+              flowScroll = it;
+            }}
+            style={flex1}
+            onLayout={({ bounds: { size } }) => {
+              if (size.width !== room().width || size.height !== room().height) room.set(size);
+            }}
+            onScroll={(e) => flowScrolled(e.offset.y)}
+          >
+            <View style={{ height: FLOW_HEAD }}>
+              <If when={(range()[0] ?? 1) > 1}>
+                <Inset>
+                  <Button label="前の話を表示" variant="secondary" onPress={flowPrepend} />
+                </Inset>
+              </If>
+            </View>
+            <Each of={range()} key={(index) => index}>
+              {(index) => (
+                <View onLayout={({ bounds }) => flowBlock(index(), bounds.size.height)}>
+                  <Inset>
+                    <Txt role="header" accessibilityLevel={1} kind="title">
+                      {titleOf(index())}
+                    </Txt>
+                  </Inset>
+                  <EpisodeSheet
+                    title={titleOf(index())}
+                    work={props}
+                    episode={index()}
+                    sheet={sheets()[index()]}
+                    onRetry={() => retry(index())}
+                    read={readOf(index())}
+                    top={tops().least}
+                    room={room}
+                    numbered={false}
+                    actions={actions}
+                    onAction={(name) => ACTIONS[name]?.()}
+                    onTap={tap}
+                    control={(control) => controls.set(index(), control)}
+                    footer={footer}
+                    flow
+                  />
+                </View>
+              )}
+            </Each>
+            <If when={(range().at(-1) ?? 0) >= lastEpisode() && lastEpisode() > 0}>
+              <Inset>
+                <Txt tone="muted">ここまでが最新の話です。</Txt>
+              </Inset>
+              {footer()}
+            </If>
+          </Scroll>
+        </If>
+        <If when={!flow()}>
+          <EpisodeRow
+            episode={episode()}
+            last={lastEpisode()}
+            axis={settings().isVertical ? "y" : "x"}
+            still={sr()}
+            top={tops().least}
+            titleOf={titleOf}
+            onTurn={turnTo}
+            onLook={(indexes) => want(...indexes)}
+            onStack={() => bar.set(false)}
+          >
+            {(index) => (
+              <EpisodeSheet
+                title={titleOf(index)}
+                work={props}
+                episode={index}
+                sheet={sheets()[index]}
+                onRetry={() => retry(index)}
+                read={readOf(index)}
+                top={tops().least}
+                room={room}
+                numbered={bar()}
+                actions={actions}
+                onAction={(name) => ACTIONS[name]?.()}
+                onTap={tap}
+                control={(control) => controls.set(index, control)}
+                footer={footer}
+              />
+            )}
+          </EpisodeRow>
+        </If>
         <If when={!sr()}>
           <View
             style={[over(tops().most), slid(bar())]}

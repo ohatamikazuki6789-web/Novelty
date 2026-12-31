@@ -16,6 +16,8 @@ export interface Settings {
   isVertical: boolean;
   isIncognito: boolean;
   isPageFlip: boolean;
+  /** Scrolling down goes on into the next episode, set horizontally. */
+  isContinuousScroll: boolean;
   isRubyEnabled: boolean;
   isOfflineMode: boolean;
   /** Versions that are not the latest release yet are offered too. */

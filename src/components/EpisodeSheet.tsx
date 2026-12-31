@@ -87,13 +87,15 @@ export function EpisodeSheet(props: {
   control: (control: SheetControl) => void;
   /** Stays below the text a screen reader reads. */
   footer: () => JSX.Element;
+  /** Set in a column of episodes scrolling down: no scroll of its own, always horizontal. */
+  flow?: boolean;
 }) {
   const width = () => props.room().width;
   const height = () => props.room().height;
   const insets = safeAreaInsets();
   const sr = screenReaderEnabled;
-  const vertical = () => settings().isVertical;
-  const paged = () => settings().isVertical && settings().isPageFlip;
+  const vertical = () => !props.flow && settings().isVertical;
+  const paged = () => !props.flow && settings().isVertical && settings().isPageFlip;
   let scroll: ScrollRef | undefined;
 
   const opened = () => {
@@ -106,7 +108,11 @@ export function EpisodeSheet(props: {
   };
   const written = () => opened()?.empty === false;
 
-  const setting = computed(() => settingIn(props.room()));
+  const setting = computed(() =>
+    props.flow
+      ? { ...settingIn(props.room()), height: 0, vertical: false, paged: false }
+      : settingIn(props.room()),
+  );
   const extent = computed(() =>
     written() && width() > 0 && height() > 0
       ? extentOf(props.work, props.episode, setting())
@@ -178,7 +184,7 @@ export function EpisodeSheet(props: {
   );
 
   return (
-    <View style={flex1}>
+    <View style={props.flow ? { height: textLength() + 48 } : flex1}>
       <If when={props.sheet === "coming"}>
         <View style={middle}>
           <Loading label="本文を読み込み中…" />
@@ -205,7 +211,10 @@ export function EpisodeSheet(props: {
         />
       </If>
       <If when={written()}>
-        <View style={page(props.top)}>
+        <View style={page(props.flow ? 0 : props.top)}>
+          <If when={props.flow === true && extent() !== null}>
+            <View style={{ height: textLength() }}>{text()}</View>
+          </If>
           <If when={sr()}>
             <Scroll style={flex1}>
               <Inset>
@@ -217,7 +226,7 @@ export function EpisodeSheet(props: {
             </Scroll>
             {props.footer()}
           </If>
-          <If when={!sr()}>
+          <If when={!sr() && props.flow !== true}>
             <View
               style={flex1}
               onLayout={({ bounds: { size } }) => {

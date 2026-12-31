@@ -3,6 +3,7 @@ import { BackHandler } from "nsh/mobile";
 import {
   Button,
   CheckGroup,
+  Disclosure,
   CheckRow,
   EmptyState,
   Entries,
@@ -39,7 +40,7 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
   const ex = signal(false);
   const keyword = signal(false);
   const wname = signal(false);
-  const genreId = signal("");
+  const genreIds = signal<string[]>([]);
   const novelType = signal("");
   const order = signal("new");
   const serialStatus = signal("");
@@ -101,7 +102,7 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
               ex: ex(),
               keyword: keyword(),
               wname: wname(),
-              genreId: genreId() === "" ? null : genreId(),
+              genreId: genreIds().length === 0 ? null : genreIds().join("-"),
               type: novelType() === "" ? null : novelType(),
               order: order(),
               serialStatus: serialStatus() === "" ? null : serialStatus(),
@@ -137,13 +138,13 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
     source.set(src);
     if (src !== "kakuyomu") {
       serialStatus.set("");
-      genreId.set("");
+      genreIds.set([]);
     } else {
       title.set(false);
       ex.set(false);
       keyword.set(false);
       wname.set(false);
-      genreId.set("");
+      genreIds.set([]);
       novelType.set("");
       order.set("new");
     }
@@ -171,7 +172,7 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
     ex,
     keyword,
     wname,
-    genreId,
+    genreIds,
     novelType,
     order,
     serialStatus,
@@ -207,7 +208,7 @@ export function SearchForm(props: { search: Search }) {
     ex,
     keyword,
     wname,
-    genreId,
+    genreIds,
     novelType,
     order,
     serialStatus,
@@ -217,10 +218,9 @@ export function SearchForm(props: { search: Search }) {
     formOpen,
     run,
   } = props.search;
-  const genreItems = () => [
-    { value: "", title: "指定なし" },
-    ...data.GENRES[source()].map((g) => ({ value: g.id, title: g.name })),
-  ];
+  const genreOpen = signal(false);
+  const toggleGenre = (id: string, checked: boolean) =>
+    genreIds.set(checked ? [...genreIds(), id] : genreIds().filter((g) => g !== id));
 
   const typeItems = () => [
     { value: "", title: "指定なし" },
@@ -307,12 +307,37 @@ export function SearchForm(props: { search: Search }) {
           {scope === "site" ? (
             <>
               {source() !== "nocturne" ? (
-                <SelectField
-                  label="ジャンル"
-                  value={genreId()}
-                  onChange={({ value }) => genreId.set(value)}
-                  items={genreItems()}
-                />
+                <>
+                  <Button
+                    label={
+                      genreIds().length === 0
+                        ? "ジャンル（複数選択可）"
+                        : `ジャンル（${genreIds().length}件選択中）`
+                    }
+                    variant="secondary"
+                    onPress={() => genreOpen.set(!genreOpen())}
+                  />
+                  <Disclosure open={genreOpen()}>
+                    <CheckGroup label="ジャンル">
+                      <Each of={data.GENRES[source()]} key={(g) => g.id}>
+                        {(g) => (
+                          <CheckRow
+                            label={g().name}
+                            checked={genreIds().includes(g().id)}
+                            onChange={({ checked }) => toggleGenre(g().id, checked)}
+                          />
+                        )}
+                      </Each>
+                      {genreIds().length > 0 ? (
+                        <Button
+                          label="ジャンルの選択をすべて解除"
+                          variant="secondary"
+                          onPress={() => genreIds.set([])}
+                        />
+                      ) : null}
+                    </CheckGroup>
+                  </Disclosure>
+                </>
               ) : null}
               <SelectField
                 label="文字数"

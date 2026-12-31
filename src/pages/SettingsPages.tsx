@@ -39,6 +39,14 @@ export function ReaderSettingsPage() {
         </ListGroup>
         <ListGroup title="レイアウト">
           <SwitchRow
+            title="スクロールで次の話へ"
+            subtitle="横書きで下にスクロールすると次の話が続けて表示されます"
+            checked={s().isContinuousScroll}
+            onChange={({ checked }) => {
+              void updateSetting("isContinuousScroll", checked);
+            }}
+          />
+          <SwitchRow
             title="縦書き"
             checked={s().isVertical}
             onChange={({ checked }) => {

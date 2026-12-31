@@ -186,7 +186,11 @@ pub fn search(query: &SearchInput, page: i32) -> String {
             "https://kakuyomu.jp/search",
             &[
                 ("q", query.word.clone()),
-                ("genre_name", lower(&query.genre_id)),
+                // Kakuyomu takes several genres comma-separated; the form joins with "-".
+                (
+                    "genre_name",
+                    lower(&query.genre_id).map(|genre| genre.replace('-', ",")),
+                ),
                 ("serial_status", query.serial_status.clone()),
                 (
                     "total_character_count_range",
@@ -355,6 +359,17 @@ mod tests {
             ..SearchInput::default()
         };
         assert!(search(&length, 1).contains("length=50000-200000"));
+        let genres = SearchInput {
+            genre_id: Some("201-202".to_owned()),
+            ..SearchInput::default()
+        };
+        assert!(search(&genres, 1).contains("genre=201-202"));
+        let kakuyomu_genres = SearchInput {
+            source: Source::Kakuyomu,
+            genre_id: Some("FANTASY-ACTION".to_owned()),
+            ..SearchInput::default()
+        };
+        assert!(search(&kakuyomu_genres, 1).contains("genre_name=fantasy%2Caction"));
         let kakuyomu_length = SearchInput {
             source: Source::Kakuyomu,
             total_character_count_range: Some("-10000".to_owned()),

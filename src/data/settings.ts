@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: Settings = {
   isVertical: false,
   isIncognito: false,
   isPageFlip: false,
+  isContinuousScroll: true,
   isRubyEnabled: true,
   isOfflineMode: false,
   isPreview: false,
