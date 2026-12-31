@@ -3,6 +3,7 @@ import {
   badge,
   badgeDone,
   divider,
+  episodeBand,
   Entry,
   type EntryChoice,
   EntryTitle,
@@ -84,30 +85,31 @@ export function NovelTile(props: {
           </View>
         </If>
         <If when={props.rich === true}>
-          <Txt kind="small" tone="accent" strong lines={1}>
-            {[data.metaText(props.novel), data.genreName(props.novel.source, props.novel.genreId)]
-              .filter((part) => part && part !== "不明")
-              .join("　")}
-          </Txt>
-          <Txt kind="small" tone="muted" lines={1}>
-            {[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
-              .filter((part) => part)
-              .join(" ・ ")}
-          </Txt>
           <If when={(props.novel.story ?? "") !== ""}>
             <Txt kind="small" tone="muted" lines={3}>
               {props.novel.story ?? ""}
             </Txt>
           </If>
-          <If when={(props.novel.keyword ?? "") !== ""}>
-            <Txt kind="small" tone="muted" lines={2}>
-              {(props.novel.keyword ?? "")
-                .split(" ")
-                .filter((k) => k.length > 0)
-                .map((k) => `#${k}`)
-                .join("  ")}
+          <View style={[episodeBand(), { paddingLeft: space.md, paddingRight: space.md }]}>
+            <Txt kind="small" tone="accent" strong lines={1}>
+              {[data.metaText(props.novel), data.genreName(props.novel.source, props.novel.genreId)]
+                .filter((part) => part && part !== "不明")
+                .join("　")}
             </Txt>
-          </If>
+            <Txt kind="small" tone="muted" lines={1}>
+              {[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
+                .filter((part) => part)
+                .join(" ・ ")}
+            </Txt>
+            <If when={(props.novel.keyword ?? "") !== ""}>
+              <Txt kind="small" tone="muted" lines={2}>
+                {(props.novel.keyword ?? "")
+                  .split(" ")
+                  .filter((k) => k.length > 0)
+                  .join(" / ")}
+              </Txt>
+            </If>
+          </View>
         </If>
         {props.children}
       </Entry>
