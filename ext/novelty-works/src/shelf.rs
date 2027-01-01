@@ -209,11 +209,14 @@ impl Shelf {
         // say so, rather than read it as a work with no episodes.
         if (address.starts_with("https://syosetu.org/")
             || address.starts_with("https://h.syosetu.org/"))
-            && text.contains("Just a moment")
+            && (text.contains("Just a moment")
+                || text.contains("cf-chl")
+                || text.contains("challenge-platform")
+                || text.contains("Attention Required"))
         {
             return Err(unread(
                 "アクセス確認",
-                "ハーメルンのアクセス確認に止められました。しばらく待ってからもう一度試してください",
+                "Cloudflareのアクセス確認に止められました",
             ));
         }
         if address.starts_with("https://novel18.syosetu.com/")

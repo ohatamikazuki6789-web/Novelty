@@ -313,6 +313,8 @@ pub struct SiteTabsProps {
 }
 
 /// The sites as the page's heading: the chosen one is the title, the others wait beside it.
+/// The names scroll in the room left of the actions: five sites and four actions are wider
+/// than a phone, and without the scroll the names ran under the action icons.
 #[component]
 pub fn SiteTabs(props: SiteTabsProps, cx: Scope<ChoiceEvent>) -> impl IntoElement {
     let value = props.value;
@@ -320,42 +322,66 @@ pub fn SiteTabs(props: SiteTabsProps, cx: Scope<ChoiceEvent>) -> impl IntoElemen
         .min_h(px(ROW))
         .pl(px(SPACE.md))
         .pr(px(SPACE.sm))
+        .bg(paper)
         .child(
-            toggle_group()
-                .axis(Some(Axis::Horizontal))
-                .accessibility_label(props.label)
-                .flex_row()
+            scroll()
+                .horizontal()
+                .scrollbar(false)
                 .flex_1()
-                .items_baseline()
-                .child(each(
-                    props.options,
-                    |option: &TabOption| option.value.clone(),
-                    move |option, _| {
-                        let chosen = move || option.with(|option| option.value == value.get());
-                        toggle()
-                            .pressed(chosen)
-                            .on_change(move |_: &bool| {
-                                cx.emit(ChoiceEvent::Change(option.get_untracked().value));
-                            })
-                            .accessibility_label(move || Some(option.get().label))
-                            .min_h(px(target()))
-                            .min_w(px(target()))
-                            .justify_center()
-                            .px(px(SPACE.sm))
-                            .active(|s| pressed(rounded(s, RADIUS.control)))
-                            .focus_visible(ring)
-                            .child(
-                                words(move || option.get().label, Kind::Body, Tone::Default)
-                                    .text_color(move || chosen_tone(chosen()).color())
-                                    .style_with(move |s| {
-                                        if chosen() { Kind::Title } else { Kind::Body }.set(s)
+                .flex_shrink(1.0)
+                .child(
+                    toggle_group()
+                        .axis(Some(Axis::Horizontal))
+                        .accessibility_label(props.label)
+                        .flex_row()
+                        .items_baseline()
+                        .child(each(
+                            props.options,
+                            |option: &TabOption| option.value.clone(),
+                            move |option, _| {
+                                let chosen =
+                                    move || option.with(|option| option.value == value.get());
+                                let this = element_ref();
+                                // The chosen site may stand past the actions: bring it
+                                // into the room the names have.
+                                effect(move || {
+                                    if chosen() {
+                                        this.reveal(RevealOptions::default());
+                                    }
+                                });
+                                toggle()
+                                    .element_ref(&this)
+                                    .pressed(chosen)
+                                    .on_change(move |_: &bool| {
+                                        cx.emit(ChoiceEvent::Change(option.get_untracked().value));
                                     })
-                                    .max_font_size_multiplier(1.3),
-                            )
-                    },
-                )),
+                                    .accessibility_label(move || Some(option.get().label))
+                                    .min_h(px(target()))
+                                    .min_w(px(target()))
+                                    .flex_shrink_0()
+                                    .justify_center()
+                                    .px(px(SPACE.sm))
+                                    .active(|s| pressed(rounded(s, RADIUS.control)))
+                                    .focus_visible(ring)
+                                    .child(
+                                        words(
+                                            move || option.get().label,
+                                            Kind::Body,
+                                            Tone::Default,
+                                        )
+                                        .text_color(move || chosen_tone(chosen()).color())
+                                        .style_with(move |s| {
+                                            if chosen() { Kind::Title } else { Kind::Body }.set(s)
+                                        })
+                                        .max_font_size_multiplier(1.3),
+                                    )
+                            },
+                        )),
+                ),
         )
-        .child(props.children)
+        // The actions keep their room and their paper: a name scrolling past
+        // stops at their edge instead of sliding under an icon.
+        .child(row(view()).flex_shrink_0().bg(paper).child(props.children))
 }
 
 fn page_title(title: Prop<SharedString>) -> Text {

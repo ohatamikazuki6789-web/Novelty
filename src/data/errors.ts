@@ -34,9 +34,18 @@ export function toAppError(e: unknown, title = "エラーが発生しました")
     return { title, message: "作品が削除されたか、非公開になった可能性があります。" };
   }
   if (text.includes("読み込めませんでした") || text.includes("HTTP ")) {
+    // The reason, short enough to read off a screenshot: which refusal it was.
+    const reason =
+      text.match(/Cloudflareのアクセス確認(?: \(HTTP \d+\))?/)?.[0] ??
+      text.match(/HTTP \d+/)?.[0] ??
+      text.match(/一覧を読み取れませんでした（0件）/)?.[0] ??
+      text.match(/想定と違うページが返りました（0件）/)?.[0] ??
+      (text.includes("アクセス確認") ? "アクセス確認" : undefined);
     return {
       title,
-      message: "サイトに接続できませんでした。時間をおいてもう一度お試しください。",
+      message: reason
+        ? `サイトに接続できませんでした（${reason}）。時間をおいてもう一度お試しください。`
+        : "サイトに接続できませんでした。時間をおいてもう一度お試しください。",
       detail,
     };
   }

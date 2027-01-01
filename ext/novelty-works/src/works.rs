@@ -28,8 +28,27 @@ impl Default for Held {
                     } else if address.starts_with("https://syosetu.org/")
                         || address.starts_with("https://h.syosetu.org/")
                     {
-                        // Hameln's age answer: R-18 works stand on the h. host behind it.
-                        HttpRequest::get(address).header("Cookie", "over18=off")
+                        // Hameln sits behind Cloudflare, which turns away requests
+                        // that do not look like a browser's; ask as one does, with
+                        // the age answer (R-18 works stand on the h. host behind it).
+                        let host = if address.starts_with("https://h.syosetu.org/") {
+                            "https://h.syosetu.org/"
+                        } else {
+                            "https://syosetu.org/"
+                        };
+                        HttpRequest::get(address)
+                            .header("Cookie", "over18=off")
+                            .header(
+                                "User-Agent",
+                                "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 \
+                                 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+                            )
+                            .header(
+                                "Accept",
+                                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            )
+                            .header("Accept-Language", "ja,en-US;q=0.8,en;q=0.6")
+                            .header("Referer", host)
                     } else {
                         HttpRequest::get(address)
                     };
@@ -37,7 +56,19 @@ impl Default for Held {
                     if response.ok() {
                         Ok(response.text())
                     } else {
-                        Err(format!("HTTP {}", response.status()))
+                        // Say why, so a screenshot of the error tells what happened:
+                        // a Cloudflare check is not a plain HTTP refusal.
+                        let status = response.status();
+                        let body = response.text();
+                        if body.contains("Just a moment")
+                            || body.contains("cf-chl")
+                            || body.contains("challenge-platform")
+                            || body.contains("Attention Required")
+                        {
+                            Err(format!("Cloudflareのアクセス確認 (HTTP {status})"))
+                        } else {
+                            Err(format!("HTTP {status}"))
+                        }
                     }
                 }
                 .boxed_local()

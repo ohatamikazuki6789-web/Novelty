@@ -204,14 +204,34 @@ pub fn hameln_parse_toc(html: &str, work_id: &str) -> Value {
 /// what stands after it until the next work.
 #[must_use]
 pub fn hameln_parse_list(html: &str, page: i32) -> Value {
+    // Title links stand both as /novel/{id}/ and as ?mode=ss_detail&nid={id};
+    // read the second as the first.
+    let normalized = html
+        .replace("?mode=ss_detail&amp;nid=", "/novel/")
+        .replace("?mode=ss_detail&nid=", "/novel/");
+    let html = normalized.as_str();
     let mut novels = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find("/novel/") {
+        // A work link, not a URL written in a story: it stands in an href.
+        let before = &rest[..at];
+        let in_href = before
+            .rfind("href=")
+            .is_some_and(|href| before.len() - href < 48 && !before[href..].contains('>'));
+        if !in_href {
+            rest = &rest[at + 7..];
+            continue;
+        }
         let after = &rest[at + 7..];
         let id: String = after.chars().take_while(char::is_ascii_digit).collect();
         let tail = &after[id.len()..];
+        // /novel/{id}/, /novel/{id} (a rewritten ss_detail link), quoted either way.
+        // An episode link /novel/{id}/{n}.html is not a work.
         if id.is_empty()
-            || !tail.starts_with("/\"") && !tail.starts_with("/'>") && !tail.starts_with("/\" ")
+            || !tail.starts_with("/\"")
+                && !tail.starts_with("/'")
+                && !tail.starts_with('"')
+                && !tail.starts_with('\'')
         {
             rest = after;
             continue;
@@ -387,6 +407,16 @@ mod tests {
         assert_eq!(list["novels"][0]["fav"], 48);
         assert_eq!(list["novels"][0]["novelUpdatedAt"], "2025-11-09 22:20");
         assert_eq!(list["hasNextPage"], false);
+        // Title links as ?mode=ss_detail&nid=, and a URL in a story is no work.
+        let detail_links = hameln_parse_list(
+            r#"<a href="?mode=ss_detail&nid=789">作品C</a>
+               <p>前作はこちら https://syosetu.org/novel/999/ です</p>
+               <a href="https://syosetu.org/novel/321/">作品D</a>"#,
+            1,
+        );
+        assert_eq!(detail_links["novels"].as_array().unwrap().len(), 2);
+        assert_eq!(detail_links["novels"][0]["workId"], "789");
+        assert_eq!(detail_links["novels"][1]["workId"], "321");
         // The last page links back only; a page after this one is a next page.
         assert!(!has_next_page(r#"<a href="?page=1">前へ</a>"#, 2));
         assert!(has_next_page(r#"<a href="?page=3">3</a>"#, 2));

@@ -288,13 +288,33 @@ pub fn read_narou_list(source: Source, text: &str) -> Result<Listed, String> {
     pages::narou_parse_api_as(text, source.id()).map(listed)
 }
 
+/// A Hameln list that read as no works: say which it was, so the error on
+/// screen tells a parse failure from a page that was not a list at all.
+/// A search that truly found nothing stands as it is.
+fn hameln_listed(page: i32, text: &str, ranking: bool) -> Result<Listed, String> {
+    let found = listed(pages::hameln_parse_list(text, page));
+    if !found.novels.is_empty() {
+        return Ok(found);
+    }
+    if ranking && text.contains("位") {
+        return Err("ランキングの一覧を読み取れませんでした（0件）".to_owned());
+    }
+    if !ranking && (text.contains("(0件)") || text.contains("（0件）")) {
+        return Ok(found);
+    }
+    if text.contains("ランキング") || text.contains("検索") {
+        return Err("一覧を読み取れませんでした（0件）".to_owned());
+    }
+    Err("想定と違うページが返りました（0件）".to_owned())
+}
+
 /// # Errors
 /// When the page is not what it was.
 pub fn read_search(source: Source, page: i32, text: &str) -> Result<Listed, String> {
     match source {
         Source::Narou | Source::Nocturne => read_narou_list(source, text),
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
-        Source::Hameln => Ok(listed(pages::hameln_parse_list(text, page))),
+        Source::Hameln => hameln_listed(page, text, false),
     }
 }
 
@@ -306,7 +326,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
             found.has_more = narou_goes_on(found.novels.len(), page);
             found
         }),
-        Source::Hameln => Ok(listed(pages::hameln_parse_list(text, page))),
+        Source::Hameln => hameln_listed(page, text, true),
         Source::Kakuyomu => {
             pages::kakuyomu_parse_ranking(text)
                 .map(listed)
