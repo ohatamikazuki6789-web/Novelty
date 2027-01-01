@@ -55,7 +55,7 @@ impl Site {
                 };
                 async move {
                     tokio::task::yield_now().await; // As far away as anything here is.
-                    if down {
+                    if down || (kind.ends_with("50down") && address.contains("?p=51")) {
                         return Err("HTTP 503".to_owned());
                     }
                     Ok(answer(&address, kind, page_two_asks))
@@ -113,6 +113,39 @@ fn answer(address: &str, kind: &str, page_two_asks: i32) -> String {
         return format!(
             r#"<div>2026年01月01日 <a href="https://mypage.syosetu.com/mypageblog/view/userid/1/blogkey/{page}/">題{page}</a></div>"#
         );
+    }
+    if address.contains("mypagefavnovel/list") {
+        let page = address
+            .split("?p=")
+            .nth(1)
+            .and_then(|rest| rest.parse::<i32>().ok())
+            .unwrap_or(1);
+        let last = if kind == "bookmarks51" { 51 } else { 50 };
+        if page > last {
+            return String::new();
+        }
+        return format!(
+            r#"<a href="https://ncode.syosetu.com/n{}/">題{page}</a>"#,
+            1000 + page
+        );
+    }
+    if kind.starts_with("bookmarks") && address.contains("novelapi") && address.contains("ncode=") {
+        // The works asked for by code, each as itself.
+        let codes = address
+            .split("ncode=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .unwrap_or_default();
+        let mut out = format!(r#"[{{"allcount":{}}}"#, codes.split('-').count());
+        for code in codes.split('-') {
+            let _ = write!(
+                out,
+                r#",{{"ncode":"{}","title":"作","story":"あらすじ","general_all_no":1}}"#,
+                code.to_uppercase()
+            );
+        }
+        out.push(']');
+        return out;
     }
     if address.contains("novelapi") {
         // No total told, for the works whose end must be found by asking.
@@ -327,7 +360,7 @@ async fn author_blog_tells_part_shown_only_past_the_cap() {
     *site.kind.borrow_mut() = "blog50";
     let list = site.shelf().author_blog(1).await.unwrap();
     assert_eq!(list.entries.len(), 50);
-    assert!(!list.truncated);
+    assert!(!list.truncated && !list.more_unchecked);
     assert_eq!(*site.waits.borrow(), 50);
 
     // Fifty-one pages: the fifty-first is asked only to tell that
@@ -337,5 +370,40 @@ async fn author_blog_tells_part_shown_only_past_the_cap() {
     let list = site.shelf().author_blog(1).await.unwrap();
     assert_eq!(list.entries.len(), 50);
     assert!(list.truncated);
+    assert!(!list.more_unchecked);
     assert_eq!(*site.waits.borrow(), 50);
+
+    // Exactly fifty pages and the fifty-first cannot be asked:
+    // whether there is more is not known, which is not told as
+    // more standing there, and the fifty pages are kept.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "blog50down";
+    let list = site.shelf().author_blog(1).await.unwrap();
+    assert_eq!(list.entries.len(), 50);
+    assert!(!list.truncated);
+    assert!(list.more_unchecked);
+}
+
+#[tokio::test]
+async fn author_bookmarks_tells_part_shown_only_past_the_cap() {
+    // Exactly fifty pages: the fifty-first brings nothing.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "bookmarks50";
+    let list = site.shelf().author_bookmarks(1).await.unwrap();
+    assert_eq!(list.novels.len(), 50);
+    assert!(!list.truncated && !list.more_unchecked);
+
+    // Fifty-one pages: more stands past the cap.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "bookmarks51";
+    let list = site.shelf().author_bookmarks(1).await.unwrap();
+    assert_eq!(list.novels.len(), 50);
+    assert!(list.truncated && !list.more_unchecked);
+
+    // The fifty-first cannot be asked: not known, not more.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "bookmarks50down";
+    let list = site.shelf().author_bookmarks(1).await.unwrap();
+    assert_eq!(list.novels.len(), 50);
+    assert!(!list.truncated && list.more_unchecked);
 }

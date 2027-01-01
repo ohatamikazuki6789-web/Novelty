@@ -57,7 +57,7 @@ function HistoryEntry(props: { item: () => Item }) {
           meta={[
             data.viewedLabel(novel().viewedAt),
             data.serialLabel(novel()),
-            (novel().lastEpisodeId ?? 0) > 0 ? `第${novel().lastEpisodeId}話まで` : "",
+            data.readPlaceLabel(novel()),
           ]
             .filter(Boolean)
             .join(" ・ ")}

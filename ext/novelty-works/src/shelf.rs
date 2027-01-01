@@ -1352,6 +1352,7 @@ impl Shelf {
         const LAST_PAGE: i32 = 50;
         let mut all: Vec<crate::types::AuthorBlog> = Vec::new();
         let mut truncated = false;
+        let mut more_unchecked = false;
         for page in 1..=LAST_PAGE + 1 {
             if page > 1 {
                 (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
@@ -1365,12 +1366,13 @@ impl Shelf {
                 }
             );
             // The page past the cap is only a probe: its failure does
-            // not lose the fifty pages already had, it only leaves
-            // whether there is more untold, which is told as part.
+            // not lose the fifty pages already had, and whether there
+            // is more is then not known, which is told as that, not
+            // as more standing there.
             let html = match self.fetch(address).await {
                 Ok(html) => html,
                 Err(_) if page > LAST_PAGE => {
-                    truncated = true;
+                    more_unchecked = true;
                     break;
                 }
                 Err(e) => return Err(e),
@@ -1398,6 +1400,7 @@ impl Shelf {
         Ok(crate::types::AuthorBlogList {
             entries: all,
             truncated,
+            more_unchecked,
         })
     }
 
@@ -1433,6 +1436,7 @@ impl Shelf {
         const LAST_PAGE: i32 = 50;
         let mut codes: Vec<String> = Vec::new();
         let mut truncated = false;
+        let mut more_unchecked = false;
         for page in 1..=LAST_PAGE + 1 {
             if page > 1 {
                 (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
@@ -1448,7 +1452,7 @@ impl Shelf {
             let html = match self.fetch(address).await {
                 Ok(html) => html,
                 Err(_) if page > LAST_PAGE => {
-                    truncated = true;
+                    more_unchecked = true;
                     break;
                 }
                 Err(e) => return Err(e),
@@ -1495,6 +1499,7 @@ impl Shelf {
                 .filter_map(|code| by_code.remove(code))
                 .collect(),
             truncated,
+            more_unchecked,
         })
     }
 }

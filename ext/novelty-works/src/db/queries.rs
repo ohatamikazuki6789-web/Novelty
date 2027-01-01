@@ -36,7 +36,26 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
     else (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id
              and e.episode_id > h.last_episode_id)
-    end as integer) as unread_count
+    end as integer) as unread_count,
+  cast(case
+    -- Where the place read to stands among the whole contents, when
+    -- the whole of them is at hand: numbers may skip, so the place
+    -- is not the number. With none or only part of the contents it
+    -- cannot be told, and null is told instead.
+    when h.last_episode_id is null or h.last_episode_id < 1 then null
+    when n.novel_type = 2 then 1
+    when coalesce(n.general_all_no, 0) <= 0 then null
+    when (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
+      then null
+    when not exists (select 1 from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id = h.last_episode_id)
+      then null
+    else (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id <= h.last_episode_id)
+    end as integer) as last_episode_place
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -73,7 +92,26 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
     else (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id
              and e.episode_id > h.last_episode_id)
-    end as integer) as unread_count
+    end as integer) as unread_count,
+  cast(case
+    -- Where the place read to stands among the whole contents, when
+    -- the whole of them is at hand: numbers may skip, so the place
+    -- is not the number. With none or only part of the contents it
+    -- cannot be told, and null is told instead.
+    when h.last_episode_id is null or h.last_episode_id < 1 then null
+    when n.novel_type = 2 then 1
+    when coalesce(n.general_all_no, 0) <= 0 then null
+    when (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
+      then null
+    when not exists (select 1 from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id = h.last_episode_id)
+      then null
+    else (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id <= h.last_episode_id)
+    end as integer) as last_episode_place
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -113,7 +151,26 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
     else (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id
              and e.episode_id > h.last_episode_id)
-    end as integer) as unread_count
+    end as integer) as unread_count,
+  cast(case
+    -- Where the place read to stands among the whole contents, when
+    -- the whole of them is at hand: numbers may skip, so the place
+    -- is not the number. With none or only part of the contents it
+    -- cannot be told, and null is told instead.
+    when h.last_episode_id is null or h.last_episode_id < 1 then null
+    when n.novel_type = 2 then 1
+    when coalesce(n.general_all_no, 0) <= 0 then null
+    when (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
+      then null
+    when not exists (select 1 from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id = h.last_episode_id)
+      then null
+    else (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id <= h.last_episode_id)
+    end as integer) as last_episode_place
 from reading_history h
 join novels n on n.source = h.source and n.work_id = h.work_id
 order by h.viewed_at desc
@@ -149,7 +206,26 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
     else (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id
              and e.episode_id > h.last_episode_id)
-    end as integer) as unread_count
+    end as integer) as unread_count,
+  cast(case
+    -- Where the place read to stands among the whole contents, when
+    -- the whole of them is at hand: numbers may skip, so the place
+    -- is not the number. With none or only part of the contents it
+    -- cannot be told, and null is told instead.
+    when h.last_episode_id is null or h.last_episode_id < 1 then null
+    when n.novel_type = 2 then 1
+    when coalesce(n.general_all_no, 0) <= 0 then null
+    when (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
+      then null
+    when not exists (select 1 from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id = h.last_episode_id)
+      then null
+    else (select count(*) from episode_list_entries e
+           where e.source = n.source and e.work_id = n.work_id
+             and e.episode_id <= h.last_episode_id)
+    end as integer) as last_episode_place
 from novels n
 left join reading_history h on h.source = n.source and h.work_id = n.work_id
 where n.source = :source::text and n.work_id = :work_id::text
@@ -416,6 +492,7 @@ pub async fn novel(source: &str, work_id: &str) -> Result<String, String> {
                 object.remove("lastEpisodeId");
                 object.remove("viewedAt");
                 object.remove("unreadCount");
+                object.remove("lastEpisodePlace");
             }
             novel
         });

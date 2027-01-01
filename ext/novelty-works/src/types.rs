@@ -87,6 +87,10 @@ pub struct Novel {
     /// Episodes after the last read one, counted by the contents there are:
     /// numbers may skip, so it is not the total less that number.
     pub unread_count: Option<i32>,
+    /// Where the last read episode stands among the whole contents,
+    /// when the whole of them is at hand: numbers may skip, so the
+    /// place is not the number. Unset when it cannot be told.
+    pub last_episode_place: Option<i32>,
     pub viewed_at: Option<f64>,
     pub updated_at: Option<f64>,
     pub novel_updated_at: Option<String>,
@@ -255,7 +259,11 @@ pub struct AuthorBlog {
 #[serde(rename_all = "camelCase", default)]
 pub struct AuthorBlogList {
     pub entries: Vec<AuthorBlog>,
+    /// More stands past the cap, told by asking one page past it.
     pub truncated: bool,
+    /// That one page could not be asked, so whether more stands is
+    /// not known: not the same as more standing there.
+    pub more_unchecked: bool,
 }
 
 /// A writer's bookmarks, and whether more stand past what was read.
@@ -264,7 +272,11 @@ pub struct AuthorBlogList {
 #[serde(rename_all = "camelCase", default)]
 pub struct AuthorBookmarks {
     pub novels: Vec<Novel>,
+    /// More stands past the cap, told by asking one page past it.
     pub truncated: bool,
+    /// That one page could not be asked, so whether more stands is
+    /// not known: not the same as more standing there.
+    pub more_unchecked: bool,
 }
 
 /// The whole of one activity report entry.

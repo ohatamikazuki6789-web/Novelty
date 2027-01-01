@@ -299,65 +299,86 @@ fn without_blocks(html: &str, tags: &[&str]) -> String {
     out
 }
 
-/// The inside of the first element carrying `class` as a whole class
-/// name, nested elements of the same tag counted. The writer pages
-/// mark the article with classes; what stands outside them (the time,
-/// the pager, the comments) is not the article.
-fn element_by_class<'a>(html: &'a str, class: &str) -> Option<&'a str> {
+/// Where an element carrying `class` as one token of its class
+/// attribute stands: the whole element and its inside. Only the
+/// class attribute counts, never the class name standing in a
+/// script, a style, a comment or the words of the page.
+fn element_range_by_class(html: &str, class: &str) -> Option<(usize, usize, usize, usize)> {
     let lower = html.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(rel) = lower[from..].find(class) {
-        let at = from + rel;
-        let before = html[..at].chars().next_back();
-        let after = html[at + class.len()..].chars().next();
-        let whole = before.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-            && after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-        from = at + class.len();
-        if !whole {
+    let mut pos = 0;
+    while pos < html.len() {
+        let open = lower[pos..].find('<').map(|rel| pos + rel)?;
+        // A comment is not an element, and what stands in it is not
+        // the page's marking either.
+        if lower[open..].starts_with("<!--") {
+            pos = lower[open..]
+                .find("-->")
+                .map_or(html.len(), |rel| open + rel + 3);
             continue;
         }
-        // The tag this class stands in, and where its inside begins.
-        let Some(open) = html[..at].rfind('<') else {
-            continue;
-        };
         let tag: String = html[open + 1..]
             .chars()
             .take_while(char::is_ascii_alphanumeric)
             .collect::<String>()
             .to_ascii_lowercase();
         if tag.is_empty() {
+            pos = open + 1;
             continue;
         }
-        let Some(gt) = html[at..].find('>').map(|g| at + g) else {
+        // The end of the opening tag, quoted attribute values and all.
+        let mut gt = None;
+        let mut quote: Option<char> = None;
+        for (rel, c) in html[open..].char_indices() {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+            } else if c == '"' || c == '\'' {
+                quote = Some(c);
+            } else if c == '>' {
+                gt = Some(open + rel);
+                break;
+            }
+        }
+        let gt = gt?;
+        let opening = &html[open..=gt];
+        pos = gt + 1;
+        if !class_tokens(opening).any(|token| token == class) {
             continue;
-        };
-        if html[..gt].ends_with('/') {
-            return Some("");
+        }
+        if opening[..opening.len() - 1].trim_end().ends_with('/') {
+            return Some((open, gt + 1, gt + 1, gt + 1));
         }
         let inner_start = gt + 1;
         let open_tag = format!("<{tag}");
         let close_tag = format!("</{tag}>");
         let mut depth = 1usize;
-        let mut pos = inner_start;
-        while pos < html.len() {
-            let next_open = lower[pos..].find(&open_tag).map(|r| pos + r).filter(|&o| {
+        let mut at = inner_start;
+        while at < html.len() {
+            if lower[at..].starts_with("<!--") {
+                at = lower[at..]
+                    .find("-->")
+                    .map_or(html.len(), |rel| at + rel + 3);
+                continue;
+            }
+            let next_open = lower[at..].find(&open_tag).map(|r| at + r).filter(|&o| {
                 lower[o + open_tag.len()..]
                     .chars()
                     .next()
                     .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/')
             });
-            let next_close = lower[pos..].find(&close_tag).map(|r| pos + r);
+            let next_close = lower[at..].find(&close_tag).map(|r| at + r);
             match (next_open, next_close) {
                 (Some(o), Some(c)) if o < c => {
                     depth += 1;
-                    pos = o + open_tag.len();
+                    at = o + open_tag.len();
                 }
                 (_, Some(c)) => {
                     depth -= 1;
                     if depth == 0 {
-                        return Some(&html[inner_start..c]);
+                        return Some((open, c + close_tag.len(), inner_start, c));
                     }
-                    pos = c + close_tag.len();
+                    at = c + close_tag.len();
                 }
                 _ => return None,
             }
@@ -365,6 +386,64 @@ fn element_by_class<'a>(html: &'a str, class: &str) -> Option<&'a str> {
         return None;
     }
     None
+}
+
+/// The tokens of an opening tag's class attribute, if it has one.
+fn class_tokens(opening: &str) -> impl Iterator<Item = &str> {
+    let lower = opening.to_ascii_lowercase();
+    let value = (|| {
+        let mut from = 0;
+        while let Some(rel) = lower[from..].find("class") {
+            let at = from + rel;
+            from = at + "class".len();
+            // A whole attribute name, not the end of another one
+            // (data-class and the like are not it).
+            let before_ok = opening[..at]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace);
+            if !before_ok {
+                continue;
+            }
+            let rest = opening[from..].trim_start();
+            let Some(rest) = rest.strip_prefix('=') else {
+                continue;
+            };
+            let rest = rest.trim_start();
+            if let Some(quoted) = rest.strip_prefix(['"', '\'']) {
+                let quote = rest.chars().next().unwrap_or('"');
+                let end = quoted.find(quote).unwrap_or(quoted.len());
+                return &quoted[..end];
+            }
+            let end = rest
+                .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+                .unwrap_or(rest.len());
+            return &rest[..end];
+        }
+        ""
+    })();
+    value.split_whitespace()
+}
+
+/// The inside of the first element carrying `class` as a whole class
+/// name, nested elements of the same tag counted. The writer pages
+/// mark the article with classes; what stands outside them (the time,
+/// the pager, the comments) is not the article.
+fn element_by_class<'a>(html: &'a str, class: &str) -> Option<&'a str> {
+    let (_, _, inner_start, inner_end) = element_range_by_class(html, class)?;
+    Some(&html[inner_start..inner_end])
+}
+
+/// The page with every element carrying `class` taken out whole.
+fn without_element_by_class(html: &str, class: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((start, end, _, _)) = element_range_by_class(rest, class) {
+        out.push_str(&rest[..start]);
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A weekday and a time at the head, as the writer pages write them
@@ -482,10 +561,13 @@ pub fn narou_parse_blog_list(html: &str) -> Vec<crate::types::AuthorBlog> {
 /// a `header`, so that is not taken out whole.
 #[must_use]
 pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
-    if let Some(body_html) = element_by_class(html, "p-blogview")
+    // What a script or a style says is not the page's marking: the
+    // classes are looked for only once those blocks are out.
+    let marked = without_blocks(html, &["script", "style", "noscript", "head"]);
+    if let Some(body_html) = element_by_class(&marked, "p-blogview")
         .and_then(|panel| element_by_class(panel, "c-panel__item"))
     {
-        let title = element_by_class(html, "c-panel__headline")
+        let title = element_by_class(&marked, "c-panel__headline")
             .map(|raw| tidy(&plain(raw)))
             .filter(|title| !title.is_empty())
             .or_else(|| {
@@ -499,7 +581,7 @@ pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
                 })
             })
             .unwrap_or_default();
-        let date = element_by_class(html, "p-blogview__info")
+        let date = element_by_class(&marked, "p-blogview__info")
             .and_then(|raw| {
                 dates_in(&plain(raw))
                     .into_iter()
@@ -507,7 +589,12 @@ pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
                     .map(|(_, date)| date)
             })
             .unwrap_or_default();
-        let body = tidy(&plain(body_html));
+        // The info line with the date stands inside the first item
+        // on the writer page; it is told apart above, and is not body.
+        let body = tidy(&plain(&without_element_by_class(
+            body_html,
+            "p-blogview__info",
+        )));
         if !body.is_empty() {
             return crate::types::AuthorBlogPost { title, date, body };
         }
@@ -635,10 +722,13 @@ mod blog_tests {
 
     #[test]
     fn a_blog_post_reads_the_panel_not_the_pager_or_comments() {
-        // As the writer page stands: the headline and date inside a
-        // header, the weekday and time in the info line, and the
-        // pager and comments as later items of the same panel.
-        let html = "<html><head><title>題｜活動報告</title></head><body>                    <header><div class=\"c-panel__headline\">題</div>                    <div class=\"p-blogview__info\">2026年01月03日（土） 12:34</div></header>                    <div class=\"c-panel__body p-blogview\">                    <div class=\"c-panel__item\"><p>本文です。</p><div><p>続きです。</p></div></div>                    <div class=\"c-panel__item\">前の活動報告 次の活動報告</div>                    <div class=\"c-panel__item\">コメント一覧 コメントを書く</div>                    </div><footer>小説家になろう 小説を読もう</footer></body></html>";
+        // As the writer page stands: the headline in a header, the
+        // info line with the weekday and time inside the first item
+        // of the panel (so the body does not begin with the date),
+        // and the pager and comments as later items of the panel.
+        // A script, a style and a comment naming the same classes
+        // before them are not the marking and must not be read as it.
+        let html = "<html><head><title>題｜活動報告</title>                    <style>.p-blogview .c-panel__item { color: red; }</style></head><body>                    <script>var mark = \"p-blogview c-panel__item c-panel__headline p-blogview__info\";</script>                    <!-- <div class=\"p-blogview\"><div class=\"c-panel__item\">偽の本文</div></div> -->                    <header><div class=\"c-panel__headline\">題</div></header>                    <div class=\"c-panel__body p-blogview\">                    <div class=\"c-panel__item\">                    <div class=\"p-blogview__info\">2026年01月03日（土） 12:34</div>                    <p>本文です。</p><div><p>続きです。</p></div></div>                    <div class=\"c-panel__item\">前の活動報告 次の活動報告</div>                    <div class=\"c-panel__item\">コメント一覧 コメントの書き込みはログインが必要です。</div>                    </div><footer>小説家になろう 小説を読もう</footer></body></html>";
         let post = narou_parse_blog_post(html);
         assert_eq!(post.title, "題");
         assert_eq!(post.date, "2026年01月03日");

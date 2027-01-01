@@ -177,6 +177,19 @@ export const unreadCount = (
   return null;
 };
 
+/**
+ * "第3話まで" for the place read to: where that episode stands among
+ * the whole contents when the database could tell it (numbers may
+ * skip, so the place is not the number), and the episode's own
+ * number when it could not.
+ */
+export const readPlaceLabel = (novel: Novel): string => {
+  const place = novel.lastEpisodePlace;
+  if (place !== null && place !== undefined && place > 0) return `第${place}話まで`;
+  const number = novel.lastEpisodeId;
+  return number !== null && number !== undefined && number > 0 ? `第${number}話まで` : "";
+};
+
 /** Many writers number their episodes themselves. */
 export const episodeTitle = (index: number, subtitle?: string | null): string =>
   /^(第[\d０-９〇一二三四五六七八九十百千]+|[\d０-９]+)話/.test(subtitle ?? "")

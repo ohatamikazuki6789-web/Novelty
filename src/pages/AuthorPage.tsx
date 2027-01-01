@@ -154,10 +154,16 @@ export function AuthorPage(props: { userId: number }) {
               keyOf={(entry) => entry.key}
               header={<SectionHeader title={`${blog()?.entries.length ?? 0}件`} />}
               footer={
-                blog()?.truncated ? (
+                blog()?.truncated || blog()?.moreUnchecked ? (
                   <Inset>
                     <View style={stack}>
-                      <Notice text="一部のみ表示しています。続きはブラウザで見られます。" />
+                      <Notice
+                        text={
+                          blog()?.moreUnchecked
+                            ? "51ページ目以降を確認できませんでした。ブラウザでは続きを確認できます。"
+                            : "一部のみ表示しています。続きはブラウザで見られます。"
+                        }
+                      />
                       <Button
                         label="ブラウザで続きを見る"
                         variant="secondary"
@@ -247,10 +253,16 @@ export function AuthorPage(props: { userId: number }) {
               keyOf={(n) => `${n.source}:${n.workId}`}
               header={<SectionHeader title={`${bookmarks()?.novels.length ?? 0}作品`} />}
               footer={
-                bookmarks()?.truncated ? (
+                bookmarks()?.truncated || bookmarks()?.moreUnchecked ? (
                   <Inset>
                     <View style={stack}>
-                      <Notice text="一部のみ表示しています。続きはブラウザで見られます。" />
+                      <Notice
+                        text={
+                          bookmarks()?.moreUnchecked
+                            ? "51ページ目以降を確認できませんでした。ブラウザでは続きを確認できます。"
+                            : "一部のみ表示しています。続きはブラウザで見られます。"
+                        }
+                      />
                       <Button
                         label="ブラウザで続きを見る"
                         variant="secondary"

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { unreadCount } from "./catalog";
+import { readPlaceLabel, unreadCount } from "./catalog";
 import type { Novel } from "./types";
 
 // The same cases the unread_count SQL in queries.rs is written to: a
@@ -22,4 +22,14 @@ test("unread count, the same rule as the database", () => {
   expect(unreadCount(novel({ generalAllNo: 3, unreadCount: null }), 1)).toBeNull();
   expect(unreadCount(novel({ generalAllNo: 3, unreadCount: 2 }), 1)).toBe(2);
   expect(unreadCount(novel({ generalAllNo: 3 }), 1)).toBeNull();
+});
+
+test("the place read to, by the contents when they are whole", () => {
+  // Numbers 1, 100, 101 with the whole contents at hand: the second
+  // episode stands second, whatever its number says.
+  expect(readPlaceLabel(novel({ lastEpisodeId: 100, lastEpisodePlace: 2 }))).toBe("第2話まで");
+  // No contents, or only part of them: the episode's own number.
+  expect(readPlaceLabel(novel({ lastEpisodeId: 100, lastEpisodePlace: null }))).toBe("第100話まで");
+  expect(readPlaceLabel(novel({ lastEpisodeId: 100 }))).toBe("第100話まで");
+  expect(readPlaceLabel(novel({ lastEpisodeId: null, lastEpisodePlace: null }))).toBe("");
 });

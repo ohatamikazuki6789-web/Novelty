@@ -431,6 +431,33 @@ mod db_tests {
         pool
     }
 
+    /// Numbers may skip: 1, 100, 101 with the whole contents at
+    /// hand and the place read to at 100 stands second, not hundredth.
+    async fn gap_place() {
+        queries::upsert_novel(r#"{"source":"narou","workId":"n3","title":"V","generalAllNo":3}"#)
+            .await
+            .unwrap();
+        queries::add_library("narou", "n3").await.unwrap();
+        queries::set_toc(
+            "narou",
+            "n3",
+            r#"[{"index":1},{"index":100},{"index":101}]"#,
+        )
+        .await
+        .unwrap();
+        queries::add_history("narou", "n3", 100).await.unwrap();
+        let history: Value = serde_json::from_str(&queries::history().await.unwrap()).unwrap();
+        let gap = history
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["workId"] == "n3")
+            .unwrap();
+        assert_eq!(gap["lastEpisodeId"], 100);
+        assert_eq!(gap["lastEpisodePlace"], 2);
+        assert_eq!(gap["unreadCount"], 1);
+    }
+
     #[tokio::test]
     async fn library_novel_episode_history_roundtrip() {
         let _pool = memory_pool().await;
@@ -515,6 +542,10 @@ mod db_tests {
             .find(|row| row["workId"] == "n2")
             .unwrap();
         assert_eq!(partial["unreadCount"], Value::Null);
+        // The place read to among the contents: part of them cannot
+        // tell it, so it is null and the number stands in its place.
+        assert_eq!(partial["lastEpisodePlace"], Value::Null);
+        gap_place().await;
 
         let downloads: Value =
             serde_json::from_str(&queries::download_summaries(1).await.unwrap()).unwrap();
