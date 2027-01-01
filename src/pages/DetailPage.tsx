@@ -335,9 +335,15 @@ export function DetailPage(props: {
 
   const notices = () => {
     const isPrivate = detail()?.novel?.isPrivate === true;
-    if (!isPrivate && !refreshError()) return null;
+    // A work saved while its site was still offered: it stays readable
+    // from what is saved, and removable, but nothing new is asked for.
+    const ended = props.source === "hameln";
+    if (!isPrivate && !refreshError() && !ended) return null;
     return (
       <View>
+        {ended ? (
+          <Notice text="このサイトへの対応は終了しました。保存済みの情報と本文はそのまま読めます。" />
+        ) : null}
         {isPrivate ? (
           <Notice text="この作品は非公開になったか、削除されています。保存済みの情報を表示しています。" />
         ) : null}
@@ -562,17 +568,6 @@ export function DetailPage(props: {
           action={
             <View style={{ ...row, gap: space.sm, flexWrap: "wrap", justifyContent: "center" }}>
               <Button label="再試行" variant="secondary" onPress={() => known.refetch()} />
-              {props.source === "hameln" ? (
-                <Button
-                  label="アプリ内でハーメルンを開く"
-                  onPress={() =>
-                    nav.push({
-                      name: "hameln-web",
-                      url: `https://syosetu.org/?mode=ss_detail&nid=${props.workId}`,
-                    })
-                  }
-                />
-              ) : null}
             </View>
           }
         />
@@ -588,17 +583,6 @@ export function DetailPage(props: {
             refreshError() ? (
               <View style={{ ...row, gap: space.sm, flexWrap: "wrap", justifyContent: "center" }}>
                 <Button label="再試行" variant="secondary" onPress={() => refresh.refetch()} />
-                {props.source === "hameln" ? (
-                  <Button
-                    label="アプリ内でハーメルンを開く"
-                    onPress={() =>
-                      nav.push({
-                        name: "hameln-web",
-                        url: `https://syosetu.org/?mode=ss_detail&nid=${props.workId}`,
-                      })
-                    }
-                  />
-                ) : null}
               </View>
             ) : undefined
           }

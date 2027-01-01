@@ -11,6 +11,8 @@ pub enum Source {
     Narou,
     Kakuyomu,
     Nocturne,
+    /// No longer offered; kept so a work saved from there still stands
+    /// in the library, readable from what is saved and removable.
     Hameln,
 }
 
@@ -223,4 +225,23 @@ pub struct RankingInput {
     #[prop(default)]
     pub only_ongoing: bool,
     pub genre_id: Option<String>,
+}
+
+/// One entry of a Narou writer's activity report list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AuthorBlog {
+    pub key: String,
+    pub title: String,
+    pub date: String,
+    pub excerpt: Option<String>,
+}
+
+/// The whole of one activity report entry.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AuthorBlogPost {
+    pub title: String,
+    pub date: String,
+    pub body: String,
 }

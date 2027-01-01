@@ -2,18 +2,16 @@
 
 use serde_json::{Value, json};
 
-pub mod hameln;
 pub mod kakuyomu;
 pub mod narou;
 
-pub use hameln::{hameln_parse_episode, hameln_parse_list, hameln_parse_toc, hameln_parse_work};
 pub use kakuyomu::{
     kakuyomu_parse_episode, kakuyomu_parse_first_episode, kakuyomu_parse_ranking,
     kakuyomu_parse_search, kakuyomu_parse_toc, kakuyomu_parse_work,
 };
 pub use narou::{
-    narou_parse_api, narou_parse_api_as, narou_parse_episode, narou_parse_episodes,
-    narou_parse_episodes_on,
+    narou_parse_api, narou_parse_api_as, narou_parse_blog_list, narou_parse_blog_post,
+    narou_parse_bookmarks, narou_parse_episode, narou_parse_episodes, narou_parse_episodes_on,
 };
 
 fn find_between<'a>(hay: &'a str, start: &str, end: &str) -> Option<&'a str> {

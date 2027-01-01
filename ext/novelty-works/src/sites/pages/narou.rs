@@ -227,3 +227,217 @@ pub fn narou_parse_api_as(text: &str, source: &str) -> Result<Value, String> {
         .collect();
     Ok(json!({"allCount": all_count, "novels": novels}))
 }
+
+/// A date as the writer pages write it: 2012年07月30日.
+fn dates_in(text: &str) -> Vec<(usize, String)> {
+    let bytes: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut parts: Vec<String> = Vec::new();
+            let mut j = i;
+            for mark in ['年', '月', '日'] {
+                let mut num = String::new();
+                while j < bytes.len() && bytes[j].is_ascii_digit() {
+                    num.push(bytes[j]);
+                    j += 1;
+                }
+                if num.is_empty() || j >= bytes.len() || bytes[j] != mark {
+                    parts.clear();
+                    break;
+                }
+                parts.push(num);
+                j += 1;
+            }
+            if parts.len() == 3 && parts[0].len() == 4 {
+                let at: usize = text.char_indices().nth(start).map_or(0, |(b, _)| b);
+                out.push((at, format!("{}年{}月{}日", parts[0], parts[1], parts[2])));
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn plain(html: &str) -> String {
+    let broken = html
+        .replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("</p>", "\n")
+        .replace("</div>", "\n")
+        .replace("</li>", "\n");
+    decode_entities(&strip_tags(&broken))
+}
+
+fn tidy(text: &str) -> String {
+    let mut lines: Vec<&str> = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() && lines.last().is_some_and(|last: &&str| last.is_empty()) {
+            continue;
+        }
+        lines.push(line);
+    }
+    lines.join("\n").trim().to_owned()
+}
+
+/// The entries of a writer's activity report list page, newest first as
+/// the page has them. The side column repeats the newest few; each entry
+/// is taken once, from where it first stands.
+#[must_use]
+pub fn narou_parse_blog_list(html: &str) -> Vec<crate::types::AuthorBlog> {
+    let mut out: Vec<crate::types::AuthorBlog> = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = html[pos..].find("/mypageblog/view/userid/") {
+        let at = pos + rel;
+        let rest = &html[at..];
+        let Some(key_at) = rest.find("/blogkey/") else {
+            break;
+        };
+        let key_start = at + key_at + "/blogkey/".len();
+        let key: String = html[key_start..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        pos = key_start + key.len();
+        if key.is_empty() || out.iter().any(|entry| entry.key == key) {
+            continue;
+        }
+        let Some(tag_end) = html[at..].find('>').map(|g| at + g + 1) else {
+            break;
+        };
+        let Some(close) = html[tag_end..].find("</a>").map(|c| tag_end + c) else {
+            break;
+        };
+        let title = plain(&html[tag_end..close]).trim().to_owned();
+        if title.is_empty() {
+            continue;
+        }
+        let mut before_at = at.saturating_sub(4000);
+        while before_at > 0 && !html.is_char_boundary(before_at) {
+            before_at -= 1;
+        }
+        let before = &html[before_at..at];
+        let date = dates_in(&plain(before))
+            .last()
+            .map_or_else(String::new, |(_, date)| date.clone());
+        let after = &html[close + 4..];
+        let mut end = after
+            .find("/mypageblog/view/userid/")
+            .unwrap_or_else(|| after.len().min(4000));
+        while end > 0 && !after.is_char_boundary(end) {
+            end -= 1;
+        }
+        let excerpt_text = tidy(&plain(&after[..end.min(after.len())]));
+        let excerpt: String = excerpt_text.chars().take(140).collect();
+        out.push(crate::types::AuthorBlog {
+            key,
+            title,
+            date,
+            excerpt: (!excerpt.is_empty()).then_some(excerpt),
+        });
+    }
+    out
+}
+
+/// One activity report entry whole: its title, date and body as plain text.
+#[must_use]
+pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
+    let heading = find_between(html, "<h1", "</h1>")
+        .and_then(|raw| raw.split_once('>').map(|(_, text)| text.to_owned()))
+        .map(|raw| plain(&raw).trim().to_owned())
+        .filter(|title| !title.is_empty());
+    let title = heading
+        .or_else(|| {
+            find_between(html, "<title>", "</title>").map(|raw| {
+                plain(raw)
+                    .split('｜')
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned()
+            })
+        })
+        .unwrap_or_default();
+    let text = tidy(&plain(html));
+    let dates = dates_in(&text);
+    let (date, body) = match dates.first() {
+        Some((at, date)) => {
+            let after = &text[at + date.len()..];
+            let mut end = after.len();
+            for mark in [
+                "最新の活動報告",
+                "コメントを書く",
+                "小説家になろう 小説を読もう",
+            ] {
+                if let Some(found) = after.find(mark) {
+                    end = end.min(found);
+                }
+            }
+            let mut body = after[..end].trim().to_owned();
+            if body.starts_with(&title) {
+                body = body[title.len()..].trim_start().to_owned();
+            }
+            (date.clone(), body)
+        }
+        None => (String::new(), String::new()),
+    };
+    crate::types::AuthorBlogPost { title, date, body }
+}
+
+/// The N-codes a writer's bookmark page links to, in the page's order.
+#[must_use]
+pub fn narou_parse_bookmarks(html: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = html[pos..].find("ncode.syosetu.com/") {
+        let at = pos + rel + "ncode.syosetu.com/".len();
+        let code: String = html[at..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_lowercase();
+        pos = at + code.len().max(1);
+        if code.starts_with('n')
+            && code.len() > 2
+            && code[1..].chars().any(|c| c.is_ascii_digit())
+            && !out.contains(&code)
+        {
+            out.push(code);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod blog_tests {
+    use super::*;
+
+    #[test]
+    fn a_blog_list_reads_once_each_with_its_date() {
+        let html = "<div>2012年07月30日 <a href=\"https://mypage.syosetu.com/mypageblog/view/userid/1/blogkey/abc/\">題</a><p>本文の出だし</p></div>\
+                    <div>最新の活動報告 2012年07月30日 <a href=\"https://mypage.syosetu.com/mypageblog/view/userid/1/blogkey/abc/\">題</a></div>";
+        let list = narou_parse_blog_list(html);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].key, "abc");
+        assert_eq!(list[0].date, "2012年07月30日");
+        assert!(
+            list[0]
+                .excerpt
+                .as_deref()
+                .is_some_and(|e| e.contains("本文の出だし"))
+        );
+    }
+
+    #[test]
+    fn bookmark_codes_stand_in_page_order_once() {
+        let html = "<a href=\"https://ncode.syosetu.com/n1234ab/\">a</a>\
+                    <a href=\"https://ncode.syosetu.com/n9999zz/\">b</a>\
+                    <a href=\"https://ncode.syosetu.com/n1234ab/2/\">a2</a>";
+        assert_eq!(narou_parse_bookmarks(html), ["n1234ab", "n9999zz"]);
+    }
+}

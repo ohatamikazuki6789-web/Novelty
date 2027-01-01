@@ -195,7 +195,6 @@ export function ExplorePage(props: { active: boolean; onOpenLibrary: () => void 
               { value: "narou", label: "なろう" },
               { value: "kakuyomu", label: "カクヨム" },
               { value: "nocturne", label: "ノクターン" },
-              { value: "hameln", label: "ハーメルン" },
             ]}
           >
             <IconButton icon="magnifyingGlass" label="検索" onPress={() => search.ask(source())} />

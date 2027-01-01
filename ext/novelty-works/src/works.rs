@@ -25,33 +25,6 @@ impl Default for Held {
                     // Nocturne's pages ask the reader's age first; the cookie is the answer.
                     let request = if address.starts_with("https://novel18.syosetu.com/") {
                         HttpRequest::get(address).header("Cookie", "over18=yes")
-                    } else if address.starts_with("https://syosetu.org/")
-                        || address.starts_with("https://h.syosetu.org/")
-                    {
-                        // Hameln sits behind Cloudflare, which turns away requests
-                        // that do not look like a browser's; ask as one does, with
-                        // the age answer (R-18 works stand on the h. host behind it).
-                        let host = if address.starts_with("https://h.syosetu.org/") {
-                            "https://h.syosetu.org/"
-                        } else {
-                            "https://syosetu.org/"
-                        };
-                        HttpRequest::get(address)
-                            .header("Cookie", "over18=off")
-                            .header(
-                                "User-Agent",
-                                concat!(
-                                    "Mozilla/5.0 (Linux; Android 14) ",
-                                    "AppleWebKit/537.36 (KHTML, like Gecko) ",
-                                    "Chrome/131.0.0.0 Mobile Safari/537.36"
-                                ),
-                            )
-                            .header(
-                                "Accept",
-                                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                            )
-                            .header("Accept-Language", "ja,en-US;q=0.8,en;q=0.6")
-                            .header("Referer", host)
                     } else {
                         HttpRequest::get(address)
                     };
@@ -371,15 +344,6 @@ impl Works {
         now(&[Part::Saved], Some(&key)).await
     }
 
-    /// A Hameln page the in-app web view fetched once the user had passed
-    /// the site's access check there; it stands in for asking the site
-    /// for a while, as the check's cookie cannot leave the web view.
-    /// # Errors
-    /// When the address is not Hameln's, or the page is the check page.
-    pub fn hameln_page(address: String, html: String) -> Result<(), String> {
-        at_hand().take_hameln_page(address, html)
-    }
-
     /// The first pages of a ranking.
     /// # Errors
     /// When the site does not answer.
@@ -406,6 +370,30 @@ impl Works {
     /// When the site does not answer.
     pub async fn author(user_id: i64) -> Result<Vec<Novel>, String> {
         at_hand().author(user_id).await
+    }
+
+    /// A Narou writer's activity reports.
+    /// # Errors
+    /// When the site does not answer, or they are private.
+    pub async fn author_blog(user_id: i64) -> Result<Vec<crate::types::AuthorBlog>, String> {
+        at_hand().author_blog(user_id).await
+    }
+
+    /// One activity report entry whole.
+    /// # Errors
+    /// When the site does not answer.
+    pub async fn author_blog_post(
+        user_id: i64,
+        key: String,
+    ) -> Result<crate::types::AuthorBlogPost, String> {
+        at_hand().author_blog_post(user_id, &key).await
+    }
+
+    /// The works a Narou writer has bookmarked.
+    /// # Errors
+    /// When the site does not answer, or the list is private.
+    pub async fn author_bookmarks(user_id: i64) -> Result<Vec<Novel>, String> {
+        at_hand().author_bookmarks(user_id).await
     }
 
     /// Lets the user save a copy of all that is kept: where it is, or nothing when they did not.

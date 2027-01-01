@@ -12,6 +12,8 @@ import {
   type Folder,
   type Saved,
   type Saving,
+  type AuthorBlog,
+  type AuthorBlogPost,
   type Stats,
 } from "novelty-works";
 import type { Listed, Novel, RankingInput, SearchInput, Work } from "../data";
@@ -155,12 +157,15 @@ export const charCountOf = (work: WorkId, episode: number): number =>
 
 export const ranking = (input: RankingInput, pages: number): Promise<Listed> =>
   Works.ranking(input, pages);
-/** A Hameln page the in-app web view fetched after its access check. */
-export const hamelnPage = (address: string, html: string): void => Works.hamelnPage(address, html);
 export const search = (query: SearchInput, page: number): Promise<Listed> =>
   Works.search(query, page);
 export const searchLibrary = (word: string): Promise<Novel[]> => Works.searchLibrary(word);
 export const worksBy = (userId: number): Promise<Novel[]> => Works.author(userId);
+export const blogBy = (userId: number): Promise<AuthorBlog[]> => Works.authorBlog(userId);
+export const blogPostBy = (userId: number, key: string): Promise<AuthorBlogPost> =>
+  Works.authorBlogPost(userId, key);
+export const bookmarksBy = (userId: number): Promise<Novel[]> => Works.authorBookmarks(userId);
+export type { AuthorBlog, AuthorBlogPost };
 export const stats = (): Promise<Stats> => Works.stats();
 
 function backupName(): string {

@@ -7,6 +7,10 @@ use serde_json::Value;
 
 use crate::types::{RankingInput, SearchInput, Source};
 
+/// A site no longer offered, told plainly where it is still asked for.
+pub const ENDED: &str =
+    "このサイトへの対応は終了しました。保存済みの情報と本文はそのまま読めます。";
+
 /// The fields asked of Narou's API: every one the parser reads.
 pub const NAROU_OF: &str = "t-n-u-w-s-bg-g-k-gf-gl-nt-e-ga-l-ti-i-ir-ibl-igl-izk-its-iti-gp-dp-wp-mp-qp-yp-f-imp-r-a-ah-sa-ka-nu-ua";
 
@@ -46,7 +50,7 @@ const NAROU_PART: i32 = 100;
 pub const fn part_of(source: Source, episode: i32) -> i32 {
     match source {
         Source::Narou | Source::Nocturne => (episode + NAROU_PART - 1) / NAROU_PART,
-        Source::Kakuyomu | Source::Hameln => 1,
+        Source::Kakuyomu | Source::Hameln => 1, // Hameln: legacy only, never asked.
     }
 }
 
@@ -110,7 +114,8 @@ pub fn work(source: Source, work_id: &str) -> String {
             ],
         ),
         Source::Kakuyomu => format!("https://kakuyomu.jp/works/{work_id}"),
-        Source::Hameln => format!("https://syosetu.org/?mode=ss_detail&nid={work_id}"),
+        // Legacy only: a saved work is never asked for again.
+        Source::Hameln => String::new(),
     }
 }
 
@@ -156,6 +161,21 @@ pub fn author(user_id: i64) -> String {
     )
 }
 
+/// Works by their N-codes at once (the API takes them hyphen-joined),
+/// with every field a list shows.
+#[must_use]
+pub fn by_ncodes(codes: &[String]) -> String {
+    address(
+        NAROU_API,
+        &[
+            ("ncode", Some(codes.join("-"))),
+            ("out", Some("json".to_owned())),
+            ("of", Some(NAROU_OF.to_owned())),
+            ("lim", Some("500".to_owned())),
+        ],
+    )
+}
+
 #[must_use]
 pub fn search(query: &SearchInput, page: i32) -> String {
     let lower = |text: &Option<String>| text.as_ref().map(|text| text.to_lowercase());
@@ -183,17 +203,7 @@ pub fn search(query: &SearchInput, page: i32) -> String {
             params.extend(narou_page(query.source, page));
             address(api_of(query.source), &params)
         }
-        // Hameln's detailed search is its own form; the word and the page are what is asked.
-        // Its genre is the work it is of, not a genre, and length is not asked either:
-        // the form says so rather than pretending.
-        Source::Hameln => address(
-            "https://syosetu.org/search/",
-            &[
-                ("mode", Some("search".to_owned())),
-                ("word", query.word.clone()),
-                ("page", from_second(page)),
-            ],
-        ),
+        Source::Hameln => String::new(),
         Source::Kakuyomu => address(
             "https://kakuyomu.jp/search",
             &[
@@ -230,13 +240,7 @@ pub fn ranking(query: &RankingInput, page: i32) -> String {
             params.push(("nocgenre", nocturne_only(query.source)));
             address(api_of(query.source), &params)
         }
-        Source::Hameln => address(
-            "https://syosetu.org/",
-            &[
-                ("mode", Some(query.path.clone())),
-                ("page", from_second(page)),
-            ],
-        ),
+        Source::Hameln => String::new(),
         Source::Kakuyomu => {
             let genre = query
                 .genre_id
@@ -288,49 +292,13 @@ pub fn read_narou_list(source: Source, text: &str) -> Result<Listed, String> {
     pages::narou_parse_api_as(text, source.id()).map(listed)
 }
 
-/// A Hameln list that read as no works: say which it was, so the error on
-/// screen tells a parse failure from a page that was not a list at all.
-/// A search that truly found nothing stands as it is.
-fn hameln_listed(page: i32, text: &str, ranking: bool) -> Result<Listed, String> {
-    let found = listed(pages::hameln_parse_list(text, page));
-    if !found.novels.is_empty() {
-        return Ok(found);
-    }
-    if ranking && text.contains("位") {
-        return Err("ランキングの一覧を読み取れませんでした（0件）".to_owned());
-    }
-    // A search that found nothing says so in one of these ways; the count
-    // form "(148345件)" seen on the site makes "(0件)" the likely one, the
-    // rest are the usual wordings, so a true zero is not read as a failure.
-    if !ranking
-        && [
-            "(0件)",
-            "（0件）",
-            "0件の作品",
-            "該当する作品はありません",
-            "該当する作品がありません",
-            "作品が見つかりません",
-            "検索結果はありません",
-            "見つかりませんでした",
-        ]
-        .iter()
-        .any(|phrase| text.contains(phrase))
-    {
-        return Ok(found);
-    }
-    if text.contains("ランキング") || text.contains("検索") {
-        return Err("一覧を読み取れませんでした（0件）".to_owned());
-    }
-    Err("想定と違うページが返りました（0件）".to_owned())
-}
-
 /// # Errors
 /// When the page is not what it was.
-pub fn read_search(source: Source, page: i32, text: &str) -> Result<Listed, String> {
+pub fn read_search(source: Source, _page: i32, text: &str) -> Result<Listed, String> {
     match source {
         Source::Narou | Source::Nocturne => read_narou_list(source, text),
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
-        Source::Hameln => hameln_listed(page, text, false),
+        Source::Hameln => Err(ENDED.to_owned()),
     }
 }
 
@@ -342,7 +310,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
             found.has_more = narou_goes_on(found.novels.len(), page);
             found
         }),
-        Source::Hameln => hameln_listed(page, text, true),
+        Source::Hameln => Err(ENDED.to_owned()),
         Source::Kakuyomu => {
             pages::kakuyomu_parse_ranking(text)
                 .map(listed)
@@ -367,12 +335,8 @@ pub fn read_episode(source: Source, short: bool, html: &str) -> (String, Option<
             let elements = bodies::parse_narou_content(body);
             (page, elements)
         }
-        Source::Hameln => {
-            let page = pages::hameln_parse_episode(html);
-            let body = page["bodyHtml"].as_str().unwrap_or_default();
-            let elements = bodies::parse_narou_content(body);
-            (page, elements)
-        }
+        // Legacy only: saved texts are read from the database, not asked for.
+        Source::Hameln => (Value::Null, Vec::new()),
         Source::Kakuyomu => {
             let page = pages::kakuyomu_parse_episode(html);
             let body = page["bodyHtml"].as_str().unwrap_or_default();

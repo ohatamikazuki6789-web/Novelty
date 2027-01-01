@@ -101,27 +101,6 @@ struct Inner {
     writes: Cell<u32>,
     /// Which database is open: work begun before a restore must not write into it.
     epoch: Cell<u32>,
-    /// Hameln pages the in-app web view fetched once the user had passed
-    /// the site's access check there, by address, with when each was had.
-    /// The check's cookie never leaves the web view (it is `HttpOnly` and
-    /// no API gives it out, and the native fetch keeps another store),
-    /// so the page itself is brought over and kept in memory a while.
-    hameln_pages: RefCell<HashMap<String, (i64, String)>>,
-}
-
-/// How long a page brought over from the web view stands in for asking
-/// the site: about as long as the access check itself is remembered.
-const HAMELN_PAGE_MS: i64 = 30 * 60 * 1000;
-
-fn hameln_address(address: &str) -> bool {
-    address.starts_with("https://syosetu.org/") || address.starts_with("https://h.syosetu.org/")
-}
-
-fn access_check_page(html: &str) -> bool {
-    html.contains("Just a moment")
-        || html.contains("cf-chl")
-        || html.contains("challenge-platform")
-        || html.contains("Attention Required")
 }
 
 fn parsed<T: DeserializeOwned>(json: &str) -> Result<T, String> {
@@ -155,7 +134,7 @@ fn episode_indexes(episodes: &[EpisodeMeta]) -> Vec<i32> {
 fn parts_of(source: Source, total: i32) -> i32 {
     match source {
         Source::Narou | Source::Nocturne => (total.max(1) + 99) / 100,
-        Source::Kakuyomu | Source::Hameln => 1,
+        Source::Kakuyomu | Source::Hameln => 1, // Hameln: legacy only, never asked.
     }
 }
 
@@ -219,47 +198,15 @@ impl Shelf {
             saving: RefCell::default(),
             writes: Cell::new(0),
             epoch: Cell::new(0),
-            hameln_pages: RefCell::default(),
         }))
     }
 
-    /// A Hameln page the web view fetched after the access check there.
-    /// Only that site's addresses, and not the check page itself.
-    /// # Errors
-    /// When the address is not Hameln's, or the page is the check page.
-    pub fn take_hameln_page(&self, address: String, html: String) -> Result<(), String> {
-        if !hameln_address(&address) {
-            return Err("ハーメルンのページではありません".to_owned());
-        }
-        if html.len() > 2 * 1024 * 1024 || access_check_page(&html) {
-            return Err("アクセス確認のページのままです".to_owned());
-        }
-        let mut pages = self.0.hameln_pages.borrow_mut();
-        pages.retain(|_, (at, _)| now_ms().saturating_sub(*at) < HAMELN_PAGE_MS);
-        pages.insert(address, (now_ms(), html));
-        Ok(())
-    }
-
     async fn fetch(&self, address: String) -> Result<String, String> {
-        if hameln_address(&address) {
-            let pages = self.0.hameln_pages.borrow();
-            if let Some((at, html)) = pages.get(&address)
-                && now_ms().saturating_sub(*at) < HAMELN_PAGE_MS
-            {
-                return Ok(html.clone());
-            }
-        }
         let text = (self.0.outside.fetch)(address.clone())
             .await
             .map_err(|e| unread("通信", &e))?;
         // Nocturne's age check answers instead of the page when it is not passed:
         // say so, rather than read it as a work with no episodes.
-        if hameln_address(&address) && access_check_page(&text) {
-            return Err(unread(
-                "アクセス確認",
-                "Cloudflareのアクセス確認に止められました",
-            ));
-        }
         if address.starts_with("https://novel18.syosetu.com/")
             && text.contains("ageauth")
             && !text.contains("p-novel__text")
@@ -390,39 +337,6 @@ impl Shelf {
         )
     }
 
-    /// A Hameln page and the host it stood on, the R-18 host when the main
-    /// one does not have the work.
-    async fn hameln_page(
-        &self,
-        path: &str,
-        marker: &str,
-    ) -> Result<(String, &'static str), String> {
-        let main = self.fetch(format!("https://syosetu.org{path}")).await;
-        match main {
-            Ok(html) if html.contains(marker) => Ok((html, "https://syosetu.org")),
-            Ok(_) | Err(_) => self
-                .fetch(format!("https://h.syosetu.org{path}"))
-                .await
-                .map(|html| (html, "https://h.syosetu.org")),
-        }
-    }
-
-    /// The contents of a Hameln work. Not having them is an error, never a
-    /// short work of one episode: what is already known stands.
-    async fn hameln_contents(&self, key: &Key) -> Result<Vec<Value>, String> {
-        let (html, _) = self
-            .hameln_page(&format!("/novel/{}/", key.1), "honbun")
-            .await?;
-        let episodes = match crate::sites::pages::hameln_parse_toc(&html, &key.1) {
-            Value::Array(episodes) => episodes,
-            _ => Vec::new(),
-        };
-        if episodes.is_empty() {
-            return Err(unread("目次", "目次を読み込めませんでした"));
-        }
-        Ok(episodes)
-    }
-
     async fn kakuyomu_contents(&self, key: &Key, page: &str) -> Result<Vec<Value>, String> {
         let first = crate::sites::pages::kakuyomu_parse_first_episode(page, &key.1)
             .map_err(|e| unread("目次", &e))?;
@@ -488,33 +402,8 @@ impl Shelf {
                     .map_err(|e| unread("作品", &e));
                 (info, self.kakuyomu_contents(key, &page).await)
             }
-            Source::Hameln => {
-                let (detail, host) = self
-                    .hameln_page(&format!("/?mode=ss_detail&nid={}", key.1), "タイトル")
-                    .await?;
-                // The contents failing is the refresh failing: a work whose
-                // contents were not had is not registered as short or whole.
-                let (contents_page, contents_host) = self
-                    .hameln_page(&format!("/novel/{}/", key.1), "honbun")
-                    .await?;
-                let host = if contents_host == "https://h.syosetu.org" {
-                    contents_host
-                } else {
-                    host
-                };
-                let mut info =
-                    crate::sites::pages::hameln_parse_work(&detail, &contents_page, &key.1)
-                        .map_err(|e| unread("作品", &e));
-                if let Ok(novel) = &mut info {
-                    // Where the work actually stands, for sharing it as it is.
-                    novel["siteUrl"] = Value::String(format!("{host}/novel/{}/", key.1));
-                }
-                let contents = match crate::sites::pages::hameln_parse_toc(&contents_page, &key.1) {
-                    Value::Array(episodes) if !episodes.is_empty() => Ok(episodes),
-                    _ => Err(unread("目次", "目次を読み込めませんでした")),
-                };
-                (info, contents)
-            }
+            // Legacy only: what is saved stands; nothing is asked for again.
+            Source::Hameln => (Err(sites::ENDED.to_owned()), Err(sites::ENDED.to_owned())),
         };
         match info {
             Err(e) if e == NOT_FOUND => {
@@ -562,7 +451,7 @@ impl Shelf {
                         let page = this.fetch(sites::work(key.0, &key.1)).await?;
                         this.kakuyomu_contents(&key, &page).await?
                     }
-                    Source::Hameln => this.hameln_contents(&key).await?,
+                    Source::Hameln => return Err(sites::ENDED.to_owned()),
                 };
                 let brought = found.len();
                 this.write_contents(&key, found, epoch).await?;
@@ -819,26 +708,10 @@ impl Shelf {
                 .url
                 .clone()
                 .ok_or_else(|| unread("本文", "話のURLがありません"))?,
-            Source::Hameln => meta.url.clone().unwrap_or_else(|| {
-                format!("https://syosetu.org/novel/{}/{}.html", key.1, meta.index)
-            }),
+            // Legacy only: saved texts are read from the database, not asked for.
+            Source::Hameln => return Err(sites::ENDED.to_owned()),
         };
-        let first = self.fetch(address.clone()).await;
-        // An R-18 work stands on the h. host: the main one answers without the
-        // text, or not at all. Either way the other host is asked, and only
-        // when both fail is the first error the one reported.
-        let html = if key.0 == Source::Hameln
-            && address.starts_with("https://syosetu.org/")
-            && first.as_ref().map_or(true, |html| !html.contains("honbun"))
-        {
-            let other = address.replacen("https://syosetu.org", "https://h.syosetu.org", 1);
-            match self.fetch(other).await {
-                Ok(html) if html.contains("honbun") || first.is_err() => html,
-                _ => first?,
-            }
-        } else {
-            first?
-        };
+        let html = self.fetch(address.clone()).await?;
         let (hybrid, title) = sites::read_episode(key.0, short, &html);
         Ok(Text {
             hybrid,
@@ -1320,6 +1193,112 @@ impl Shelf {
             .map(|found| self.remember(found.novels))
             .map_err(|e| unread("作者", &e))
     }
+
+    /// A Narou writer's activity reports, newest first. The pages are
+    /// public; a writer may keep them private, and then it is said so.
+    ///
+    /// # Errors
+    /// When the site does not answer, or the reports are private.
+    pub async fn author_blog(&self, user_id: i64) -> Result<Vec<crate::types::AuthorBlog>, String> {
+        let mut all: Vec<crate::types::AuthorBlog> = Vec::new();
+        for page in 1..=5 {
+            let address = format!(
+                "https://mypage.syosetu.com/mypageblog/list/userid/{user_id}/{}",
+                if page > 1 {
+                    format!("?p={page}")
+                } else {
+                    String::new()
+                }
+            );
+            let html = self.fetch(address).await?;
+            let found = crate::sites::pages::narou_parse_blog_list(&html);
+            if found.is_empty() {
+                if page == 1 && html.contains("非公開") {
+                    return Err("活動報告は非公開に設定されているため表示できません。".to_owned());
+                }
+                break;
+            }
+            let fresh: Vec<_> = found
+                .into_iter()
+                .filter(|entry| !all.iter().any(|had| had.key == entry.key))
+                .collect();
+            if fresh.is_empty() {
+                break;
+            }
+            all.extend(fresh);
+        }
+        Ok(all)
+    }
+
+    /// One activity report entry whole.
+    ///
+    /// # Errors
+    /// When the site does not answer.
+    pub async fn author_blog_post(
+        &self,
+        user_id: i64,
+        key: &str,
+    ) -> Result<crate::types::AuthorBlogPost, String> {
+        let html = self
+            .fetch(format!(
+                "https://mypage.syosetu.com/mypageblog/view/userid/{user_id}/blogkey/{key}/"
+            ))
+            .await?;
+        Ok(crate::sites::pages::narou_parse_blog_post(&html))
+    }
+
+    /// The works a Narou writer has bookmarked, in the bookmark page's
+    /// order, each with everything a search card shows: the page gives
+    /// the N-codes, the API the rest. A writer may keep the list private.
+    ///
+    /// # Errors
+    /// When the site does not answer, or the list is private.
+    pub async fn author_bookmarks(&self, user_id: i64) -> Result<Vec<Novel>, String> {
+        let mut codes: Vec<String> = Vec::new();
+        for page in 1..=5 {
+            let address = format!(
+                "https://mypage.syosetu.com/mypagefavnovel/list/userid/{user_id}/{}",
+                if page > 1 {
+                    format!("?p={page}")
+                } else {
+                    String::new()
+                }
+            );
+            let html = self.fetch(address).await?;
+            let found = crate::sites::pages::narou_parse_bookmarks(&html);
+            if found.is_empty() {
+                if page == 1 && html.contains("非公開") {
+                    return Err(
+                        "ブックマークは非公開に設定されているため表示できません。".to_owned()
+                    );
+                }
+                break;
+            }
+            let before = codes.len();
+            for code in found {
+                if !codes.contains(&code) {
+                    codes.push(code);
+                }
+            }
+            if codes.len() == before {
+                break;
+            }
+        }
+        let mut by_code: std::collections::HashMap<String, Novel> =
+            std::collections::HashMap::new();
+        for chunk in codes.chunks(50) {
+            let text = self.fetch(sites::by_ncodes(chunk)).await?;
+            let found = sites::read_narou_list(Source::Narou, &text)
+                .map_err(|e| unread("ブックマーク", &e))?;
+            for novel in self.remember(found.novels) {
+                by_code.insert(novel.work_id.clone(), novel);
+            }
+        }
+        Ok(codes
+            .iter()
+            .filter_map(|code| by_code.remove(code))
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -1378,37 +1357,6 @@ mod tests {
             next_part(Source::Narou, &range(1, 150), &none, 200),
             Some(2)
         );
-    }
-
-    #[test]
-    fn a_hameln_page_from_the_web_view_stands_in_for_asking() {
-        let shelf = Shelf::new(Outside {
-            fetch: Box::new(|_| async { Err("HTTP 403".to_owned()) }.boxed_local()),
-            later: Box::new(|_| {}),
-        });
-        let address = "https://syosetu.org/?mode=rank_day".to_owned();
-        // The check page itself, and another site's page, are refused.
-        assert!(
-            shelf
-                .take_hameln_page(
-                    address.clone(),
-                    "<title>Just a moment...</title>".to_owned()
-                )
-                .is_err()
-        );
-        assert!(
-            shelf
-                .take_hameln_page(
-                    "https://example.com/".to_owned(),
-                    "<html></html>".to_owned()
-                )
-                .is_err()
-        );
-        shelf
-            .take_hameln_page(address.clone(), "<html>ranking</html>".to_owned())
-            .unwrap();
-        let pages = shelf.0.hameln_pages.borrow();
-        assert_eq!(pages[&address].1, "<html>ranking</html>");
     }
 
     #[test]

@@ -61,8 +61,7 @@ async fn steps(conn: &mut SqliteConnection, from: i64) -> Result<(), (String, St
     Ok(())
 }
 
-/// v23: where a work actually stands (a Hameln R-18 work on the h. host),
-/// so sharing it gives that address, not the main host's.
+/// v23: where a work actually stands, so sharing it gives that address.
 async fn migrate_to_v23(conn: &mut SqliteConnection) -> Result<(), String> {
     add_column_if_missing(conn, "novels", "site_url", "TEXT").await
 }

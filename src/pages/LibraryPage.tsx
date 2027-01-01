@@ -159,6 +159,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     const now = Date.now();
     const stale = libraryWorks().filter(
       (n) =>
+        n.source !== "hameln" &&
         (!n.novelUpdatedAt || !n.generalAllNo) &&
         !refreshing.has(keyOf(n)) &&
         !refreshedKeys.has(keyOf(n)) &&
@@ -380,7 +381,6 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
               { value: "narou", label: "なろう" },
               { value: "kakuyomu", label: "カクヨム" },
               { value: "nocturne", label: "ノクターン" },
-              { value: "hameln", label: "ハーメルン" },
             ]}
           >
             <IconButton icon="magnifyingGlass" label="検索" onPress={() => search.ask()} />
