@@ -24,28 +24,18 @@ const END = 0.999;
 /**
  * The episode after (or before) `episode` in the contents as known: numbers
  * may skip, and a skipped number is not an episode. Where the contents are
- * not known that far, the next number stands in.
+ * not known that far there is no neighbor yet: the next part of the contents
+ * is asked for first, and only then is the neighbor decided.
  */
 export const neighborOf = (
   indexes: readonly number[],
   episode: number,
   delta: 1 | -1,
-  total?: number | null,
+  _total?: number | null,
 ): number | null => {
   const known = [...new Set(indexes)].sort((a, b) => a - b);
-  if (delta > 0) {
-    const next = known.find((index) => index > episode);
-    if (next !== undefined) return next;
-    // Past every known entry: another episode only if the work has more
-    // entries than are known, or nothing of the contents is known at all.
-    if (known.length === 0)
-      return total === null || total === undefined || episode < total ? episode + 1 : null;
-    return total !== null && total !== undefined && known.length < total ? episode + 1 : null;
-  }
-  const before = known.filter((index) => index < episode).at(-1);
-  if (before !== undefined) return before;
-  if (known.length === 0) return episode > 1 ? episode - 1 : null;
-  return episode > (known[0] ?? episode) ? episode - 1 : null;
+  if (delta > 0) return known.find((index) => index > episode) ?? null;
+  return known.filter((index) => index < episode).at(-1) ?? null;
 };
 
 export const nextPlace = (

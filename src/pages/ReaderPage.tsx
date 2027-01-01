@@ -45,6 +45,7 @@ import {
   episodeKey,
   knowWork,
   leaveAt,
+  moreContents,
   neighborOf,
   leftIn,
   nav,
@@ -136,9 +137,21 @@ export function ReaderPage(props: {
   const current = computed(() => sheets()[episode()]);
   want(props.episode);
 
-  /** The saved table of contents may end before the work does. */
-  const lastEpisode = () =>
-    Math.max(novel()?.generalAllNo ?? 0, work()?.episodes.at(-1)?.index ?? 0);
+  /**
+   * Numbers, entries and places are different things: an episode's number is
+   * the site's and may skip, the total is how many entries there are, and a
+   * place is where an entry stands among them.
+   */
+  const totalEpisodes = () => novel()?.generalAllNo ?? work()?.episodes.length ?? 0;
+  const placeOf = (index: number) => {
+    const at = (work()?.episodes ?? []).findIndex((e) => e.index === index);
+    return at >= 0 ? at + 1 : index;
+  };
+  /** The greatest number there is, for the row that is swiped along numbers. */
+  const lastEpisode = () => Math.max(episode(), work()?.episodes.at(-1)?.index ?? 0);
+  /** The contents at hand are not the whole of them yet. */
+  const contentsShort = () =>
+    totalEpisodes() > 0 && (work()?.episodes.length ?? 0) < totalEpisodes();
   const titleOf = (index: number) => {
     const n = novel();
     if (n?.novelType === 2) return n.title ?? props.workId;
@@ -199,6 +212,17 @@ export function ReaderPage(props: {
   };
   const canPrev = () => work() !== undefined && neighbor(episode(), -1) !== null;
   const canNext = () => neighbor(episode(), 1) !== null;
+  // A neighbor not in the contents at hand is not invented by adding one:
+  // the next part of the contents is asked for, and then it is decided.
+  let askedAt = -1;
+  effect(() => {
+    const known = work()?.episodes.length ?? 0;
+    if (!contentsShort() || settings().isOfflineMode) return;
+    if (neighbor(episode(), 1) !== null && neighbor(episode(), -1) !== null) return;
+    if (askedAt === known) return;
+    askedAt = known;
+    void untracked(() => moreContents(props)).catch(() => undefined);
+  });
   const move = (delta: 1 | -1) => {
     const target = neighbor(episode(), delta);
     if (target === null) return;
@@ -852,7 +876,13 @@ export function ReaderPage(props: {
                 </View>
               )}
             </Each>
-            <If when={lastEpisode() > 0 && neighbor(range().at(-1) ?? episode(), 1) === null}>
+            <If
+              when={
+                totalEpisodes() > 0 &&
+                !contentsShort() &&
+                neighbor(range().at(-1) ?? episode(), 1) === null
+              }
+            >
               <Inset>
                 <Txt tone={mutedTone()}>ここまでが最新の話です。</Txt>
               </Inset>
@@ -986,7 +1016,7 @@ export function ReaderPage(props: {
                     {title()}
                   </Txt>
                   <Txt kind="small" tone={mutedTone()} lines={1}>
-                    {`${charCount().toLocaleString()}文字 ・ ${episode()} / ${lastEpisode()} 話`}
+                    {`${charCount().toLocaleString()}文字 ・ ${placeOf(episode())} / ${totalEpisodes()} 話`}
                   </Txt>
                   <Txt kind="small" tone={mutedTone()} lines={1}>
                     {workTitle()}
@@ -1006,7 +1036,7 @@ export function ReaderPage(props: {
             accentTone={accentTone()}
             workTitle={workTitle()}
             writer={novel()?.writer ?? ""}
-            meta={`${serialWord()} 全${lastEpisode()}話${updatedLabel()}`}
+            meta={`${serialWord()} 全${totalEpisodes()}話${updatedLabel()}`}
             episodes={work()?.episodes ?? []}
             episode={episode()}
             titleOf={titleOf}

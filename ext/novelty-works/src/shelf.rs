@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::content::{Element, char_count, from_hybrid};
-use crate::db::queries;
+use crate::db::{enter, queries};
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -92,6 +92,9 @@ struct Inner {
     rankings: RefCell<Recent<(RankingInput, i32), Rc<Listed>>>,
     /// Parts of tables of contents on their way: neighbors ask for the same one.
     parts: RefCell<HashMap<(Key, i32), Loading<()>>>,
+    /// Parts of tables of contents already had this run, whole: a part whose
+    /// entries are only some of a page is asked for again, one had whole is not.
+    parts_had: RefCell<HashSet<(Key, i32)>>,
     /// Works whose episodes are being saved, or were not all, each with the number of its run.
     saving: RefCell<Vec<(u32, Saving)>>,
     /// Counts what was written, to tell a read that something changed in the meantime.
@@ -116,18 +119,6 @@ fn meta_of(work: &Work, episode: i32) -> Option<&EpisodeMeta> {
     work.episodes.iter().find(|meta| meta.index == episode)
 }
 
-/// The first episode missing from a saved table of contents.
-fn first_missing(episodes: &[EpisodeMeta]) -> i32 {
-    let mut next = 1;
-    for meta in episodes {
-        if meta.index != next {
-            break;
-        }
-        next += 1;
-    }
-    next
-}
-
 /// The episode numbers the contents actually have, in order, each once:
 /// numbering may skip, and the skipped numbers are not episodes.
 fn episode_indexes(episodes: &[EpisodeMeta]) -> Vec<i32> {
@@ -135,6 +126,39 @@ fn episode_indexes(episodes: &[EpisodeMeta]) -> Vec<i32> {
     indexes.sort_unstable();
     indexes.dedup();
     indexes
+}
+
+/// How many parts a work's contents stand in, by how many episodes it has:
+/// a Syosetu part is a hundred entries, however they are numbered, and the
+/// other sites give the whole of it at once.
+fn parts_of(source: Source, total: i32) -> i32 {
+    match source {
+        Source::Narou | Source::Nocturne => (total.max(1) + 99) / 100,
+        Source::Kakuyomu | Source::Hameln => 1,
+    }
+}
+
+/// The first part of the contents not yet had whole. A part is had whole when
+/// it was asked for this run, or when a hundred of its entries stand saved:
+/// some of a page saved is not the page, for the work may have grown into it.
+/// None when every part is had, or as many entries stand as the work has.
+fn next_part(
+    source: Source,
+    episodes: &[EpisodeMeta],
+    had: &HashSet<i32>,
+    total: i32,
+) -> Option<i32> {
+    if total > 0 && episodes.len() >= usize::try_from(total).unwrap_or(usize::MAX) {
+        return None;
+    }
+    (1..=parts_of(source, total)).find(|part| {
+        !had.contains(part)
+            && episodes
+                .iter()
+                .filter(|meta| part_of(source, meta.index) == *part)
+                .count()
+                < 100
+    })
 }
 
 /// A saved text with no revision mark from its site is asked for again
@@ -170,6 +194,7 @@ impl Shelf {
             texts: RefCell::new(Recent::new(64)),
             rankings: RefCell::new(Recent::new(100)),
             parts: RefCell::default(),
+            parts_had: RefCell::default(),
             saving: RefCell::default(),
             writes: Cell::new(0),
             epoch: Cell::new(0),
@@ -238,6 +263,7 @@ impl Shelf {
         self.0.writes.set(self.0.writes.get().wrapping_add(1));
         self.0.saving.borrow_mut().clear();
         self.0.parts.borrow_mut().clear();
+        self.0.parts_had.borrow_mut().clear();
         self.0.works.borrow_mut().forget(|_| true);
         self.0.listed.borrow_mut().forget(|_| true);
         self.0.rankings.borrow_mut().forget(|_| true);
@@ -277,9 +303,13 @@ impl Shelf {
         } else {
             self.0.stored.borrow_mut().insert(key.clone());
         }
-        let missing = first_missing(&work.episodes);
+        // What is missing is entries, not numbers: a gap in the numbering is
+        // the site's, and the contents are whole once as many stand as the
+        // work has. The number told is where the next entry stands.
         let all = work.novel.as_ref().and_then(|novel| novel.general_all_no);
-        work.missing = (is_short(&work) == Some(false) && Some(missing) <= all).then_some(missing);
+        let known = i32::try_from(work.episodes.len()).unwrap_or(i32::MAX);
+        work.missing = (is_short(&work) == Some(false) && all.is_some_and(|all| known < all))
+            .then_some(known + 1);
         let work = Rc::new(work);
         if self.0.writes.get() == writes {
             self.0.works.borrow_mut().put(key.clone(), Rc::clone(&work));
@@ -368,7 +398,8 @@ impl Shelf {
         episodes: Vec<Value>,
         epoch: u32,
     ) -> Result<(), String> {
-        if !self.same_epoch(epoch) {
+        let place = enter().await;
+        if !self.same_epoch(epoch) || !place.current() {
             return Ok(());
         }
         if !episodes.is_empty() {
@@ -443,6 +474,10 @@ impl Shelf {
         };
         match info {
             Err(e) if e == NOT_FOUND => {
+                let place = enter().await;
+                if !self.same_epoch(epoch) || !place.current() {
+                    return Ok(());
+                }
                 queries::mark_private(key.0.id(), &key.1).await?;
                 self.changed(key);
                 Ok(())
@@ -451,10 +486,12 @@ impl Shelf {
             Ok(novel) => {
                 // Contents not had: nothing is written over what is known.
                 let contents = contents?;
-                if !self.same_epoch(epoch) {
+                let place = enter().await;
+                if !self.same_epoch(epoch) || !place.current() {
                     return Ok(());
                 }
                 queries::upsert_novel(&novel.to_string()).await?;
+                self.0.parts_had.borrow_mut().insert((key.clone(), 1));
                 self.remember(vec![novel]);
                 self.changed(key);
                 self.write_contents(key, contents, epoch).await
@@ -489,6 +526,9 @@ impl Shelf {
         });
         let result = coming.await;
         self.0.parts.borrow_mut().remove(&id);
+        if result.is_ok() {
+            self.0.parts_had.borrow_mut().insert(id);
+        }
         result
     }
 
@@ -497,8 +537,24 @@ impl Shelf {
     /// # Errors
     /// When the site does not answer.
     pub async fn more(&self, key: &Key) -> Result<(), String> {
-        let missing = first_missing(&self.work(key).await?.episodes);
-        self.part(key, part_of(key.0, missing)).await
+        let work = self.work(key).await?;
+        let total = work
+            .novel
+            .as_ref()
+            .and_then(|novel| novel.general_all_no)
+            .unwrap_or_else(|| i32::try_from(work.episodes.len()).unwrap_or(0) + 100);
+        let had: HashSet<i32> = self
+            .0
+            .parts_had
+            .borrow()
+            .iter()
+            .filter(|(other, _)| other == key)
+            .map(|(_, part)| *part)
+            .collect();
+        match next_part(key.0, &work.episodes, &had, total) {
+            Some(part) => self.part(key, part).await,
+            None => Ok(()),
+        }
     }
 
     /// All of a work's contents up to an episode.
@@ -506,50 +562,69 @@ impl Shelf {
     /// # Errors
     /// When the site does not answer.
     pub async fn contents(&self, key: &Key, up_to: i32) -> Result<(), String> {
-        // Episode numbers may skip: what is asked for is parts, until the
-        // part holding `up_to` has been had, not numbers without a gap.
-        let mut part = 1;
+        // Episode numbers may skip: parts are asked for, in order, until the
+        // episode is among the entries or every part has been had. A part
+        // that adds nothing does not end it while another is still unhad.
         loop {
-            let episodes = &self.work(key).await?.episodes;
-            let known = episodes.len();
-            let reached = episodes.iter().any(|meta| meta.index >= up_to);
-            if reached && known >= usize::try_from(up_to).unwrap_or(usize::MAX) {
+            let work = self.work(key).await?;
+            if work.episodes.iter().any(|meta| meta.index >= up_to)
+                && work.episodes.iter().any(|meta| meta.index == up_to)
+            {
                 return Ok(());
             }
-            let missing = first_missing(episodes);
-            if missing > up_to && reached {
+            let total = work
+                .novel
+                .as_ref()
+                .and_then(|novel| novel.general_all_no)
+                .unwrap_or_else(|| i32::try_from(work.episodes.len()).unwrap_or(0) + 100);
+            let had: HashSet<i32> = self
+                .0
+                .parts_had
+                .borrow()
+                .iter()
+                .filter(|(other, _)| other == key)
+                .map(|(_, part)| *part)
+                .collect();
+            // Past the part the episode stands in, nothing more tells of it.
+            let Some(part) = next_part(key.0, &work.episodes, &had, total)
+                .filter(|part| *part <= part_of(key.0, up_to.max(1)))
+            else {
                 return Ok(());
-            }
-            // A gap inside a part already had is the site's numbering, so
-            // go on to the next part instead of asking for the same one.
-            let ask = part_of(key.0, missing).max(part);
-            self.part(key, ask).await?;
-            part = ask + 1;
-            let after = &self.work(key).await?.episodes;
-            if after.len() == known {
-                return Ok(()); // The site has no more of it than this.
-            }
-            if after.iter().any(|meta| meta.index >= up_to) && part_of(key.0, up_to) < part {
-                return Ok(());
-            }
+            };
+            self.part(key, part).await?;
         }
     }
 
     /// Every entry of a work's contents, however its episodes are numbered:
     /// parts are asked for until `total` entries stand, or one adds none.
     async fn all_contents(&self, key: &Key, total: i32) -> Result<Vec<i32>, String> {
-        let mut part = 1;
+        // From the first part not yet had whole, not from the first part: a
+        // work whose first page stands saved is not done at a hundred when
+        // it has a hundred and one. A part that adds nothing is had, and the
+        // next unhad one is asked for while any remains.
+        let mut retried = false;
         loop {
-            let episodes = &self.work(key).await?.episodes;
-            let known = episodes.len();
-            if known >= usize::try_from(total.max(0)).unwrap_or(usize::MAX) {
-                break;
-            }
+            let work = self.work(key).await?;
+            let had: HashSet<i32> = self
+                .0
+                .parts_had
+                .borrow()
+                .iter()
+                .filter(|(other, _)| other == key)
+                .map(|(_, part)| *part)
+                .collect();
+            let Some(part) = next_part(key.0, &work.episodes, &had, total) else {
+                // Every part had, yet entries are missing: the work has grown
+                // since, or the site would not give them. Ask once more, so
+                // a site that is down is an error and not a quiet short save.
+                if retried || work.episodes.len() >= usize::try_from(total.max(0)).unwrap_or(0) {
+                    break;
+                }
+                retried = true;
+                self.part(key, 1).await?;
+                continue;
+            };
             self.part(key, part).await?;
-            part += 1;
-            if self.work(key).await?.episodes.len() == known {
-                break;
-            }
         }
         Ok(episode_indexes(&self.work(key).await?.episodes))
     }
@@ -668,7 +743,10 @@ impl Shelf {
         text: &Text,
         epoch: u32,
     ) -> Result<(), String> {
-        if !self.same_epoch(epoch) {
+        // Held across the whole write: a restore waits for this, and one
+        // begun before a restore that reaches here after it writes nothing.
+        let place = enter().await;
+        if !self.same_epoch(epoch) || !place.current() {
             return Ok(()); // Begun before a restore: not into that database.
         }
         if text.saved.replace(true) {
@@ -1061,21 +1139,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn contents_are_asked_for_from_their_first_gap() {
-        let saved = |indexes: &[i32]| {
-            let episodes: Vec<EpisodeMeta> = indexes
-                .iter()
-                .map(|&index| EpisodeMeta {
-                    index,
-                    ..EpisodeMeta::default()
-                })
-                .collect();
-            first_missing(&episodes)
-        };
-        assert_eq!([saved(&[]), saved(&[1, 2]), saved(&[1, 2, 201])], [1, 3, 3]);
-    }
-
-    #[test]
     fn saving_goes_by_the_contents_not_the_numbers() {
         let meta = |index| EpisodeMeta {
             index,
@@ -1083,6 +1146,50 @@ mod tests {
         };
         // A gap: episode 2 is not there, episode 3 is, and is saved.
         assert_eq!(episode_indexes(&[meta(3), meta(1), meta(3)]), [1, 3]);
+    }
+
+    #[test]
+    fn contents_are_asked_for_from_the_first_part_not_had() {
+        let metas = |indexes: &[i32]| {
+            indexes
+                .iter()
+                .map(|&index| EpisodeMeta {
+                    index,
+                    ..EpisodeMeta::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let range = |from: i32, to: i32| metas(&(from..=to).collect::<Vec<_>>());
+        let none = HashSet::new();
+        // A hundred saved of a hundred and one: the second part is next.
+        assert_eq!(
+            next_part(Source::Narou, &range(1, 100), &none, 101),
+            Some(2)
+        );
+        // Two pages saved of two hundred and fifty: the third is next.
+        assert_eq!(
+            next_part(Source::Narou, &range(1, 200), &none, 250),
+            Some(3)
+        );
+        // A gap in the numbering: as many entries as the work has is whole.
+        assert_eq!(next_part(Source::Narou, &metas(&[1, 3]), &none, 2), None);
+        // A gap inside a page had whole: the next part, not the gap.
+        let mut gapped = range(1, 99);
+        gapped.extend(metas(&[201]));
+        assert_eq!(
+            next_part(Source::Narou, &gapped, &HashSet::from([1]), 101),
+            Some(2)
+        );
+        // A part that added nothing is had; the one after it is asked for.
+        assert_eq!(
+            next_part(Source::Narou, &range(1, 100), &HashSet::from([2]), 250),
+            Some(3)
+        );
+        // Some of a page is not the page: it is asked for again as it grows.
+        assert_eq!(
+            next_part(Source::Narou, &range(1, 150), &none, 200),
+            Some(2)
+        );
     }
 
     #[test]

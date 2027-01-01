@@ -136,9 +136,27 @@ export const uniqueWorks = (novels: Novel[]): Novel[] => [
   ...new Map(novels.map((n) => [`${n.source}:${n.workId}`, n])).values(),
 ];
 
-/** How many episodes are unread, wherever it is told. A short story is one. */
-export const unreadCount = (novel: Novel, lastEpisodeId = novel.lastEpisodeId): number =>
-  Math.max(0, (novel.generalAllNo || 1) - (lastEpisodeId ?? 0));
+/**
+ * How many episodes are unread, wherever it is told. Counted by the episodes
+ * there are, not by their numbers: numbers may skip. The database counts it
+ * for a list; where the contents are at hand they are counted here, with the
+ * entries not yet had standing for the rest. A short story is one.
+ */
+export const unreadCount = (
+  novel: Novel,
+  lastEpisodeId = novel.lastEpisodeId,
+  indexes?: readonly number[],
+): number => {
+  const total = novel.generalAllNo || 1;
+  if (lastEpisodeId === null || lastEpisodeId === undefined) return total;
+  if (indexes !== undefined) {
+    const known = new Set(indexes);
+    const after = [...known].filter((index) => index > lastEpisodeId).length;
+    return after + Math.max(0, total - known.size);
+  }
+  if (novel.unreadCount !== null && novel.unreadCount !== undefined) return novel.unreadCount;
+  return Math.max(0, total - lastEpisodeId);
+};
 
 /** Many writers number their episodes themselves. */
 export const episodeTitle = (index: number, subtitle?: string | null): string =>

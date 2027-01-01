@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 use super::{
-    CURRENT_SCHEMA_VERSION, close_pool, db_path, get_pool, open_default, table_exists, user_version,
+    CURRENT_SCHEMA_VERSION, begin_restore, close_pool, db_path, enter, get_pool, open_default,
+    table_exists, user_version,
 };
 
 // Whole sentences are for the user as they are (`src/data/errors.ts`).
@@ -73,6 +74,7 @@ pub async fn validate_backup(path: &Path) -> Result<(), String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn vacuum_into(dest: &Path) -> Result<(), String> {
+    let _place = enter().await;
     let escaped = dest.to_string_lossy().replace('\'', "''");
     let pool = get_pool()?;
     // The destination path is escaped by doubling single quotes (SQLite string literal).
@@ -142,6 +144,9 @@ pub async fn apply_import(pending: &Path) -> Result<(), String> {
     if !pending.exists() {
         return Err("復元するファイルが見つかりません。もう一度選んでください。".to_owned());
     }
+    // The gate first: work already reading or writing finishes on the old
+    // database, and nothing new enters until the restored one is open.
+    let _restore = begin_restore().await;
     let db_file = db_path()?;
     let backup = db_file.with_extension("db.bak");
     // Closed first, so the copy kept aside is the database as it stands,

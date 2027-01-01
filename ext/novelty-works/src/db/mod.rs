@@ -35,6 +35,106 @@ pub(crate) fn install_pool(pool: SqlitePool) {
     }
 }
 
+/// The database is swapped whole on a restore, so every use of it stands in
+/// a gate: ordinary work holds a place while it reads or writes, and a
+/// restore waits for those places to empty and keeps new ones out until the
+/// other database is open. Work begun before a restore that only reaches the
+/// gate after it is told by the generation, and must not write then.
+struct Gate {
+    restoring: bool,
+    active: usize,
+    generation: u64,
+    waiters: Vec<std::task::Waker>,
+}
+
+static GATE: Mutex<Gate> = Mutex::new(Gate {
+    restoring: false,
+    active: 0,
+    generation: 0,
+    waiters: Vec::new(),
+});
+
+fn gate() -> std::sync::MutexGuard<'static, Gate> {
+    GATE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn wake_gate(gate: &mut Gate) {
+    for waiter in gate.waiters.drain(..) {
+        waiter.wake();
+    }
+}
+
+/// A place in the gate, held for one whole read or write.
+pub struct DbPlace {
+    generation: u64,
+}
+
+impl DbPlace {
+    /// Whether that database is still the open one.
+    #[must_use]
+    pub fn current(&self) -> bool {
+        gate().generation == self.generation
+    }
+}
+
+impl Drop for DbPlace {
+    fn drop(&mut self) {
+        let mut gate = gate();
+        gate.active = gate.active.saturating_sub(1);
+        wake_gate(&mut gate);
+        drop(gate);
+    }
+}
+
+/// Takes a place in the gate, waiting out a restore.
+pub async fn enter() -> DbPlace {
+    std::future::poll_fn(|cx| {
+        let mut gate = gate();
+        if gate.restoring {
+            gate.waiters.push(cx.waker().clone());
+            drop(gate);
+            std::task::Poll::Pending
+        } else {
+            gate.active += 1;
+            let generation = gate.generation;
+            drop(gate);
+            std::task::Poll::Ready(DbPlace { generation })
+        }
+    })
+    .await
+}
+
+/// The gate held for a restore: no ordinary work is in it, and none enters.
+pub struct RestorePlace;
+
+impl Drop for RestorePlace {
+    fn drop(&mut self) {
+        let mut gate = gate();
+        gate.restoring = false;
+        wake_gate(&mut gate);
+        drop(gate);
+    }
+}
+
+/// Waits for the work in the gate to finish, then holds it for a restore.
+pub async fn begin_restore() -> RestorePlace {
+    std::future::poll_fn(|cx| {
+        let mut gate = gate();
+        if gate.restoring || gate.active > 0 {
+            gate.waiters.push(cx.waker().clone());
+            drop(gate);
+            std::task::Poll::Pending
+        } else {
+            gate.restoring = true;
+            gate.generation = gate.generation.wrapping_add(1);
+            drop(gate);
+            std::task::Poll::Ready(RestorePlace)
+        }
+    })
+    .await
+}
+
 pub(crate) fn get_pool() -> Result<SqlitePool, String> {
     let slot = pool_slot().lock().map_err(|e| e.to_string())?;
     slot.clone().ok_or_else(|| "database not opened".to_owned())

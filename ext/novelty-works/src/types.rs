@@ -69,6 +69,9 @@ pub struct Novel {
     /// The folder of the library it stands in, when it is in one.
     pub folder_id: Option<i32>,
     pub last_episode_id: Option<i32>,
+    /// Episodes after the last read one, counted by the contents there are:
+    /// numbers may skip, so it is not the total less that number.
+    pub unread_count: Option<i32>,
     pub viewed_at: Option<f64>,
     pub updated_at: Option<f64>,
     pub novel_updated_at: Option<String>,

@@ -260,10 +260,8 @@ export function DetailPage(props: {
   };
 
   const removeOne = async (episode: number) => {
-    if (untracked(offline)) {
-      toast("オフラインモード中は削除できません", "error");
-      return;
-    }
+    // Deleting what is saved here needs no site, offline or not.
+
     try {
       await forgetEpisode(props, episode);
     } catch (e) {
@@ -304,7 +302,13 @@ export function DetailPage(props: {
   });
   const unread = () => {
     const d = detail();
-    return d?.novel ? data.unreadCount(d.novel, d.lastReadEpisode) : 0;
+    return d?.novel
+      ? data.unreadCount(
+          d.novel,
+          d.lastReadEpisode,
+          d.episodes.map((e) => e.index),
+        )
+      : 0;
   };
   /** The place read to is out of sight from the head of the contents. */
   const placeIsFar = () => {
@@ -398,6 +402,12 @@ export function DetailPage(props: {
     if (again()) leaveAt(props, 1, 0);
     read(isShort() ? 1 : (place()?.episode ?? 1), props.place);
   };
+  /** The first episode not read, by the contents there are: numbers may skip. */
+  const firstUnread = () => {
+    const last = detail()?.lastReadEpisode;
+    if (last === null || last === undefined) return episodes()[0]?.index ?? null;
+    return episodes().find((e) => e.index > last)?.index ?? null;
+  };
   const nextTitle = () => {
     const index = place()?.episode ?? 1;
     return data.episodeTitle(index, episodes().find((e) => e.index === index)?.subtitle);
@@ -416,17 +426,12 @@ export function DetailPage(props: {
             onPress={readOn}
           />
           <If
-            when={
-              !isShort() &&
-              unread() > 0 &&
-              place() !== null &&
-              Math.max(1, totalEpisodes() - unread() + 1) !== (place()?.episode ?? 1)
-            }
+            when={!isShort() && firstUnread() !== null && firstUnread() !== (place()?.episode ?? 1)}
           >
             <Button
-              label={`第${Math.max(1, totalEpisodes() - unread() + 1)}話から読む`}
+              label={`第${firstUnread()}話から読む`}
               variant="secondary"
-              onPress={() => read(Math.max(1, totalEpisodes() - unread() + 1), props.place)}
+              onPress={() => read(firstUnread() ?? 1, props.place)}
             />
           </If>
           <View style={styles.actions}>
@@ -627,7 +632,7 @@ export function DetailPage(props: {
               <Inset>
                 <View style={styles.middle}>
                   <Button
-                    label={`第${missing()}話以降を表示`}
+                    label="続きの目次を表示"
                     variant="secondary"
                     onPress={() => {
                       void loadMoreEpisodes();

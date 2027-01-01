@@ -1,4 +1,4 @@
-import { computed, effect, signal, untracked } from "nsh";
+import { computed, effect, signal } from "nsh";
 import {
   Button,
   confirmAction,
@@ -91,17 +91,31 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const moveOpen = signal(false);
   const selected = signal<ReadonlySet<string>>(new Set());
   const search = createSearch(() => props.active, "library");
-  // Fill in episode counts / update dates once, a few at a time, without hammering the sites.
-  let refreshed = false;
+  // Fill in episode counts / update dates, a few at a time, without
+  // hammering the sites. Every stale work is done, not only the first
+  // twenty, and one added later is judged again when it appears.
+  const refreshing = new Set<string>();
+  const refreshedKeys = new Set<string>();
   effect(() => {
-    if (!props.active || refreshed || settings().isOfflineMode) return;
-    const stale = untracked(libraryWorks)
-      .filter((n) => !n.novelUpdatedAt || !n.generalAllNo)
-      .slice(0, 20);
+    if (!props.active || settings().isOfflineMode) return;
+    const stale = libraryWorks().filter(
+      (n) =>
+        (!n.novelUpdatedAt || !n.generalAllNo) &&
+        !refreshing.has(`${n.source}:${n.workId}`) &&
+        !refreshedKeys.has(`${n.source}:${n.workId}`),
+    );
     if (stale.length === 0) return;
-    refreshed = true;
+    for (const n of stale) refreshing.add(`${n.source}:${n.workId}`);
     void (async () => {
-      for (const n of stale) await refreshWork(n).catch(() => undefined);
+      for (let at = 0; at < stale.length; at += 5) {
+        await Promise.all(
+          stale.slice(at, at + 5).map((n) => refreshWork(n).catch(() => undefined)),
+        );
+      }
+      for (const n of stale) {
+        refreshing.delete(`${n.source}:${n.workId}`);
+        refreshedKeys.add(`${n.source}:${n.workId}`);
+      }
     })();
   });
 

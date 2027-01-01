@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::sqlite::SqlitePool;
 
-use super::{get_pool, now_ms, row_to_value, value_as_i64, value_as_str};
+use super::{enter, get_pool, now_ms, row_to_value, value_as_i64, value_as_str};
 
 const NOVEL_SELECT: &str = "";
 
@@ -18,7 +18,15 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
-  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
+  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at,
+  cast(case when h.last_episode_id is null then coalesce(n.general_all_no, 0)
+    else (select count(*) from episode_list_entries e
+            where e.source = n.source and e.work_id = n.work_id
+              and e.episode_id > h.last_episode_id)
+         + max(0, coalesce(n.general_all_no, 0)
+                  - (select count(*) from episode_list_entries e
+                       where e.source = n.source and e.work_id = n.work_id))
+    end as integer) as unread_count
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -37,7 +45,15 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
-  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
+  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at,
+  cast(case when h.last_episode_id is null then coalesce(n.general_all_no, 0)
+    else (select count(*) from episode_list_entries e
+            where e.source = n.source and e.work_id = n.work_id
+              and e.episode_id > h.last_episode_id)
+         + max(0, coalesce(n.general_all_no, 0)
+                  - (select count(*) from episode_list_entries e
+                       where e.source = n.source and e.work_id = n.work_id))
+    end as integer) as unread_count
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -59,7 +75,15 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
-  h.last_episode_id as last_episode_id, h.viewed_at as viewed_at, h.updated_at as updated_at
+  h.last_episode_id as last_episode_id, h.viewed_at as viewed_at, h.updated_at as updated_at,
+  cast(case when h.last_episode_id is null then coalesce(n.general_all_no, 0)
+    else (select count(*) from episode_list_entries e
+            where e.source = n.source and e.work_id = n.work_id
+              and e.episode_id > h.last_episode_id)
+         + max(0, coalesce(n.general_all_no, 0)
+                  - (select count(*) from episode_list_entries e
+                       where e.source = n.source and e.work_id = n.work_id))
+    end as integer) as unread_count
 from reading_history h
 join novels n on n.source = h.source and n.work_id = h.work_id
 order by h.viewed_at desc
@@ -76,8 +100,19 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
-  n.cached_at as cached_at, n.is_private as is_private
-from novels n where n.source = :source::text and n.work_id = :work_id::text
+  n.cached_at as cached_at, n.is_private as is_private,
+  h.last_episode_id as last_episode_id, h.viewed_at as viewed_at,
+  cast(case when h.last_episode_id is null then coalesce(n.general_all_no, 0)
+    else (select count(*) from episode_list_entries e
+            where e.source = n.source and e.work_id = n.work_id
+              and e.episode_id > h.last_episode_id)
+         + max(0, coalesce(n.general_all_no, 0)
+                  - (select count(*) from episode_list_entries e
+                       where e.source = n.source and e.work_id = n.work_id))
+    end as integer) as unread_count
+from novels n
+left join reading_history h on h.source = n.source and h.work_id = n.work_id
+where n.source = :source::text and n.work_id = :work_id::text
 ")]
 pub mod novel_row {}
 
@@ -273,6 +308,7 @@ fn err(e: impl std::fmt::Display) -> String {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn library() -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let rows = library_rows::Query.run(&pool).await.map_err(err)?;
     let out: Vec<Value> = rows.iter().map(row_to_value).collect();
@@ -298,6 +334,7 @@ fn like_pattern(word: &str) -> String {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn search_library(word: &str) -> Result<String, String> {
+    let _place = enter().await;
     let word = word.trim();
     if word.is_empty() {
         return Ok("[]".to_owned());
@@ -315,6 +352,7 @@ pub async fn search_library(word: &str) -> Result<String, String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn history() -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let rows = history_rows::Query.run(&pool).await.map_err(err)?;
     let out: Vec<Value> = rows.iter().map(row_to_value).collect();
@@ -324,12 +362,23 @@ pub async fn history() -> Result<String, String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn novel(source: &str, work_id: &str) -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let novel = novel_row::Query { source, work_id }
         .run(&pool)
         .await
         .map_err(err)?
-        .map(|row| row_to_value(&row));
+        .map(|row| {
+            // The history stands beside the work, not in it: a work as listed
+            // and a work as kept are the same novel either way.
+            let mut novel = row_to_value(&row);
+            if let Some(object) = novel.as_object_mut() {
+                object.remove("lastEpisodeId");
+                object.remove("viewedAt");
+                object.remove("unreadCount");
+            }
+            novel
+        });
     let episode_rows = episode_rows::Query { source, work_id }
         .run(&pool)
         .await
@@ -369,6 +418,7 @@ pub async fn novel(source: &str, work_id: &str) -> Result<String, String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn upsert_novel(novel_json: &str) -> Result<(), String> {
+    let _place = enter().await;
     let novel: Value = serde_json::from_str(novel_json).map_err(err)?;
     let source = value_as_str(&novel, "source").ok_or("novel.source missing")?;
     let work_id = value_as_str(&novel, "workId").ok_or("novel.workId missing")?;
@@ -424,6 +474,7 @@ pub async fn upsert_novel(novel_json: &str) -> Result<(), String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn mark_private(source: &str, work_id: &str) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     mark_private_stmt::Query {
         source,
@@ -439,6 +490,7 @@ pub async fn mark_private(source: &str, work_id: &str) -> Result<(), String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn set_toc(source: &str, work_id: &str, episodes_json: &str) -> Result<(), String> {
+    let _place = enter().await;
     let episodes: Vec<Value> = serde_json::from_str(episodes_json).map_err(err)?;
     let now = now_ms();
     // Together: a commit for each of a hundred episodes took a quarter of a second.
@@ -479,6 +531,7 @@ pub async fn save_episode(
     url: Option<&str>,
     published_at: Option<&str>,
 ) -> Result<(), String> {
+    let _place = enter().await;
     let now = now_ms();
     let mut tx = get_pool()?.begin().await.map_err(err)?;
     upsert_episode_meta::Query {
@@ -510,6 +563,7 @@ pub async fn save_episode(
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn get_episode(source: &str, work_id: &str, episode_id: i64) -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let row = get_episode_row::Query {
         source,
@@ -538,6 +592,7 @@ pub async fn get_episode(source: &str, work_id: &str, episode_id: i64) -> Result
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn add_library(source: &str, work_id: &str) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     add_library_stmt::Query {
         source,
@@ -557,6 +612,7 @@ pub async fn remove_library(
     work_id: &str,
     delete_downloads: bool,
 ) -> Result<(), String> {
+    let _place = enter().await;
     // Together: the work is not out of the library with its texts left
     // behind because clearing them failed after.
     let mut tx = get_pool()?.begin().await.map_err(err)?;
@@ -577,6 +633,7 @@ pub async fn remove_library(
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn folders() -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let rows = sqlx::query("select id, name from library_folders order by created_at asc, id asc")
         .fetch_all(&pool)
@@ -598,6 +655,7 @@ pub async fn folders() -> Result<String, String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn create_folder(name: &str) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     sqlx::query("insert into library_folders (name, created_at) values (?, ?)")
         .bind(name)
@@ -611,6 +669,7 @@ pub async fn create_folder(name: &str) -> Result<(), String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn rename_folder(id: i64, name: &str) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     sqlx::query("update library_folders set name = ? where id = ?")
         .bind(name)
@@ -625,6 +684,7 @@ pub async fn rename_folder(id: i64, name: &str) -> Result<(), String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn delete_folder(id: i64) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let mut tx = pool.begin().await.map_err(err)?;
     sqlx::query("update library_entries set folder_id = null where folder_id = ?")
@@ -649,6 +709,7 @@ pub async fn move_to_folder(
     works: &[(String, String)],
     folder_id: Option<i64>,
 ) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let mut tx = pool.begin().await.map_err(err)?;
     for (source, work_id) in works {
@@ -667,6 +728,7 @@ pub async fn move_to_folder(
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn add_history(source: &str, work_id: &str, episode_id: i64) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     add_history_stmt::Query {
         source,
@@ -683,6 +745,7 @@ pub async fn add_history(source: &str, work_id: &str, episode_id: i64) -> Result
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn delete_history(source: &str, work_id: &str) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     delete_history_stmt::Query { source, work_id }
         .run(&pool)
@@ -698,6 +761,7 @@ pub async fn delete_episode_content(
     work_id: &str,
     episode_id: i64,
 ) -> Result<(), String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     clear_episode_content::Query {
         source,
@@ -713,6 +777,7 @@ pub async fn delete_episode_content(
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn stats() -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let row = stats_row::Query.run(&pool).await.map_err(err)?;
     Ok(json!({
@@ -728,6 +793,7 @@ pub async fn stats() -> Result<String, String> {
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn download_summaries(status: i64) -> Result<String, String> {
+    let _place = enter().await;
     let pool = get_pool()?;
     let rows = download_summary_rows::Query.run(&pool).await.map_err(err)?;
     let mut out = Vec::new();
