@@ -117,6 +117,34 @@ export const badgeDone = () =>
 /** Colored band between episodes / at a work's head. */
 export const band = (color: string) =>
   look({ backgroundColor: color, height: 6, alignSelf: "stretch", width: "100%" });
+/** A neutral chip for a tag: not a notice, so no accent outline. */
+export const tagChip = () =>
+  look({
+    backgroundColor: token("card"),
+    borderWidth: 1,
+    borderColor: line(),
+    borderRadius: 6,
+    borderCurve: "continuous",
+    paddingLeft: space.sm,
+    paddingRight: space.sm,
+    paddingTop: 2,
+    paddingBottom: 2,
+    alignSelf: "flex-start",
+  });
+/** The grey box of facts under a work in a list: rounded, bordered all round. */
+export const metaBox = () =>
+  look({
+    alignSelf: "stretch",
+    backgroundColor: token("card"),
+    borderWidth: 1,
+    borderColor: line(),
+    borderRadius: 8,
+    borderCurve: "continuous",
+    paddingLeft: space.md,
+    paddingRight: space.md,
+    paddingTop: space.md,
+    paddingBottom: space.md,
+  });
 export const episodeBand = () =>
   look({
     alignSelf: "stretch",

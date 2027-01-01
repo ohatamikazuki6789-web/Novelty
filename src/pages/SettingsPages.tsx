@@ -68,17 +68,20 @@ export function ReaderSettingsPage() {
         <ListGroup title="レイアウト">
           <SwitchRow
             title="スクロールで次の話へ"
-            subtitle="横書きで下にスクロールして読み進めます。話の終わりで止まり、強く引っ張ると次の話へ進みます"
+            subtitle="横書きで下にスクロールして読み進めます。話の終わりで止まり、強く引っ張ると次の話へ進みます。縦書きとは同時に使えません"
             checked={s().isContinuousScroll}
             onChange={({ checked }) => {
               void updateSetting("isContinuousScroll", checked);
+              if (checked) void updateSetting("isVertical", false);
             }}
           />
           <SwitchRow
             title="縦書き"
+            subtitle="スクロールで次の話へとは同時に使えません"
             checked={s().isVertical}
             onChange={({ checked }) => {
               void updateSetting("isVertical", checked);
+              if (checked) void updateSetting("isContinuousScroll", false);
             }}
           />
           {s().isVertical ? (

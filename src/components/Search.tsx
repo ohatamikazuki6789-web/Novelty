@@ -58,7 +58,10 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
 
   // Free entry (in characters) wins over the preset when either bound is given.
   const charCountRange = () => {
-    const bound = (text: string) => text.replace(/[^0-9]/g, "");
+    const bound = (text: string) =>
+      text
+        .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+        .replace(/[^0-9]/g, "");
     let low = bound(charMin());
     let high = bound(charMax());
     if (low === "" && high === "") return charRange() === "" ? null : charRange();
@@ -348,13 +351,19 @@ export function SearchForm(props: { search: Search }) {
               <Field
                 label="文字数の下限（字）"
                 value={charMin()}
-                onChange={({ value }) => charMin.set(value)}
+                onChange={({ value }) => {
+                  charMin.set(value);
+                  if (value !== "") charRange.set("");
+                }}
                 placeholder="自由入力。例：50000"
               />
               <Field
                 label="文字数の上限（字）"
                 value={charMax()}
-                onChange={({ value }) => charMax.set(value)}
+                onChange={({ value }) => {
+                  charMax.set(value);
+                  if (value !== "") charRange.set("");
+                }}
                 placeholder="自由入力。例：200000"
               />
               {source() !== "kakuyomu" ? (

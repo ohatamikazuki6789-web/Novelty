@@ -172,6 +172,22 @@ pub fn reader_ink() -> AdaptiveColor {
 pub fn reader_paper_ink() -> AdaptiveColor {
     hsla(0.11, 0.38, 0.96, 1.0).into()
 }
+/// Muted ink on the reader's white / kinari paper, whatever the app theme (AA on both).
+pub fn reader_muted() -> AdaptiveColor {
+    hsla(0.53, 0.06, 0.34, 1.0).into()
+}
+/// Muted ink on the reader's black paper, whatever the app theme.
+pub fn reader_paper_muted() -> AdaptiveColor {
+    hsla(0.33, 0.03, 0.72, 1.0).into()
+}
+/// Accent on the reader's white / kinari paper, whatever the app theme (AA on both).
+pub fn reader_accent() -> AdaptiveColor {
+    hsla(0.57, 1.0, 0.35, 1.0).into()
+}
+/// Accent on the reader's black paper, whatever the app theme.
+pub fn reader_paper_accent() -> AdaptiveColor {
+    hsla(0.58, 1.0, 0.65, 1.0).into()
+}
 /// Lies between the page and what opens over it.
 pub fn scrim(s: StyleRefinement) -> StyleRefinement {
     s.bg(hsla(0.0, 0.0, 0.0, 0.5))

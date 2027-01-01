@@ -15,7 +15,7 @@ import * as data from "../data";
 import { FilterPanel } from "../components/FilterPanel";
 import { NovelTile } from "../components/NovelTile";
 import { createSearch, SearchForm, SearchResults } from "../components/Search";
-import { libraryWorks, refreshWork, removeFromLibrary } from "../store";
+import { libraryWorks, refreshWork, removeFromLibrary, settings } from "../store";
 
 async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
   const title = novel.title ?? novel.workId;
@@ -75,7 +75,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   // Fill in episode counts / update dates once, a few at a time, without hammering the sites.
   let refreshed = false;
   effect(() => {
-    if (!props.active || refreshed) return;
+    if (!props.active || refreshed || settings().isOfflineMode) return;
     const stale = untracked(libraryWorks)
       .filter((n) => !n.novelUpdatedAt || !n.generalAllNo)
       .slice(0, 20);

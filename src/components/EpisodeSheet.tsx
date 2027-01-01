@@ -33,6 +33,8 @@ import PlexSans from "../../assets/fonts/IBMPlexSansJP-Regular.ttf";
 import type { AppError } from "../data";
 import { extentOf, nav, settings, spokenOf, type WorkId } from "../store";
 
+/** Room below an episode's text in a column, before the band of the next. */
+const FLOW_TAIL = 48;
 const paperInk = () => readerColors(settings().readerBackground)?.ink ?? color.fg();
 const pair = { ...row, gap: space.sm } satisfies Layout;
 const onPaper = {
@@ -204,7 +206,7 @@ export function EpisodeSheet(props: {
   );
 
   return (
-    <View style={props.flow ? { height: textLength() + 48 } : flex1}>
+    <View style={props.flow ? { height: textLength() + FLOW_TAIL } : flex1}>
       <If when={props.sheet === "coming"}>
         <View style={middle}>
           <Loading label="本文を読み込み中…" />

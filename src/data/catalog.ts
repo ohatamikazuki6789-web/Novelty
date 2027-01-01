@@ -139,6 +139,11 @@ export function statusLabel(novel: Novel): string {
   return "完結";
 }
 
+/** Tags as they are written, split on any space, each once. */
+export const tagsOf = (keyword?: string | null): string[] => [
+  ...new Set((keyword ?? "").split(/[\s\u3000]+/).filter((k) => k.length > 0)),
+];
+
 export function metaText(novel: Novel): string {
   const point = novel.allPoint;
   if (point === null || point === undefined) return "";
@@ -178,6 +183,6 @@ export function charsLabel(novel: Novel): string {
 /** "連載中 296話" / "完結済 242話" / "短編". */
 export function serialLabel(novel: Novel): string {
   const total = novel.generalAllNo ?? 0;
-  if (novel.novelType === 2 || total <= 1) return "短編";
+  if (novel.novelType === 2 || (total <= 1 && novel.end !== 1)) return "短編";
   return `${novel.end === 1 ? "連載中" : "完結済"} ${total.toLocaleString()}話`;
 }

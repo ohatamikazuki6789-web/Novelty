@@ -1,4 +1,4 @@
-//! Schema migrations from v12..v19 up to v20 (ported from the Flutter app).
+//! Schema migrations from v12..v20 up to v21 (ported from the Flutter app).
 
 use sqlx::sqlite::{SqliteConnection, SqlitePool};
 
@@ -7,7 +7,7 @@ use crate::content;
 
 const HYBRID_EMPTY: &str = "{\"txt\":\"\",\"rb\":[]}";
 
-/// Brings the database to v20 all at once: one cut short, or that fails, is as it was before.
+/// Brings the database to v21 all at once: one cut short, or that fails, is as it was before.
 pub(super) async fn migrate(pool: &SqlitePool, from: i64) -> Result<(), (String, String)> {
     let conn = pool.acquire().await.map_err(|e| e.to_string());
     let mut conn = conn.map_err(|e| ("connect".to_owned(), e))?;

@@ -3,7 +3,7 @@ import {
   badge,
   badgeDone,
   divider,
-  episodeBand,
+  metaBox,
   Entry,
   type EntryChoice,
   EntryTitle,
@@ -73,8 +73,8 @@ export function NovelTile(props: {
               </View>
             </If>
             <If when={props.done === true}>
-              <View style={badge()}>
-                <Txt kind="small" tone="muted" strong>
+              <View style={badgeDone()}>
+                <Txt kind="small" tone="onAccent" strong>
                   最新話まで読破済み
                 </Txt>
               </View>
@@ -90,7 +90,7 @@ export function NovelTile(props: {
               {props.novel.story ?? ""}
             </Txt>
           </If>
-          <View style={[episodeBand(), { paddingLeft: space.md, paddingRight: space.md }]}>
+          <View style={metaBox()}>
             <Txt kind="small" tone="accent" strong lines={1}>
               {[data.metaText(props.novel), data.genreName(props.novel.source, props.novel.genreId)]
                 .filter((part) => part && part !== "不明")
@@ -107,10 +107,7 @@ export function NovelTile(props: {
             </Txt>
             <If when={(props.novel.keyword ?? "") !== ""}>
               <Txt kind="small" tone="muted" lines={2}>
-                {(props.novel.keyword ?? "")
-                  .split(" ")
-                  .filter((k) => k.length > 0)
-                  .join(" / ")}
+                {data.tagsOf(props.novel.keyword).join(" / ")}
               </Txt>
             </If>
           </View>

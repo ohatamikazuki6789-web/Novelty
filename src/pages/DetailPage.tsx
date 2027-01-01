@@ -1,6 +1,6 @@
 import { Clipboard, computed, reduceMotion, signal, untracked, type ListRef } from "nsh";
 import {
-  badge,
+  tagChip,
   band,
   BarAction,
   Button,
@@ -404,9 +404,16 @@ export function DetailPage(props: {
             episode={isShort() ? undefined : nextTitle()}
             onPress={readOn}
           />
-          <If when={!isShort() && unread() > 0 && place() !== null}>
+          <If
+            when={
+              !isShort() &&
+              unread() > 0 &&
+              place() !== null &&
+              Math.max(1, totalEpisodes() - unread() + 1) !== (place()?.episode ?? 1)
+            }
+          >
             <Button
-              label={`未読から読む（ep.${Math.max(1, totalEpisodes() - unread() + 1)}）`}
+              label={`第${Math.max(1, totalEpisodes() - unread() + 1)}話から読む`}
               variant="secondary"
               onPress={() => read(Math.max(1, totalEpisodes() - unread() + 1), props.place)}
             />
@@ -462,9 +469,9 @@ export function DetailPage(props: {
             <View style={divider()} />
             <Txt kind="title">タグ</Txt>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-              <Each of={n.keyword.split(" ").filter((k) => k.length > 0)} key={(k) => k}>
+              <Each of={data.tagsOf(n.keyword)} key={(k) => k}>
                 {(k) => (
-                  <View style={badge()}>
+                  <View style={tagChip()}>
                     <Txt kind="small" tone="muted">
                       {k()}
                     </Txt>

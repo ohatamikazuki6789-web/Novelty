@@ -1,5 +1,6 @@
 import {
   announce,
+  cleanup,
   Clipboard,
   computed,
   effect,
@@ -15,7 +16,6 @@ import {
 import {
   color,
   Button,
-  divider,
   duration,
   episodeBand,
   flex1,
@@ -37,6 +37,7 @@ import {
 import * as data from "../data";
 import { AppPage } from "../components/AppPage";
 import { EpisodeRow } from "../components/EpisodeRow";
+import { ReaderToc } from "../components/ReaderToc";
 import { EpisodeSheet, settingIn, type Sheet, type SheetControl } from "../components/EpisodeSheet";
 import {
   addToLibrary,
@@ -215,6 +216,17 @@ export function ReaderPage(props: {
   let pendingAtHead = false;
   /** A parted-episode change is flowing: no second pull until it settles. */
   let transitioning = false;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A parted change that never lands must not lock the pull for good. */
+  const endTransition = () => {
+    transitioning = false;
+    pendingNextFlow = null;
+    pendingPrevFlow = null;
+    clearTimeout(settleTimer);
+    clearTimeout(watchdogTimer);
+  };
+  cleanup(endTransition);
   /**
    * Parted episodes change as one unbroken scroll: the next episode is joined
    * under this one (the previous above it), the scroll flows across the band
@@ -241,13 +253,35 @@ export function ReaderPage(props: {
       return;
     }
     transitioning = true;
+    // Safety valve: if the target never lays out (load or layout failure), land on it
+    // alone and free the pull instead of locking it forever.
+    clearTimeout(watchdogTimer);
+    watchdogTimer = setTimeout(() => {
+      if (!transitioning || episode() !== target) return;
+      endTransition();
+      range.set([target]);
+      requestAnimationFrame(() =>
+        flowScroll?.scrollTo({
+          y: atEnd
+            ? Math.max(0, headHeight() + (blocks.get(target)?.height ?? 0) - room().height)
+            : headOffsetFor(target),
+          animated: false,
+        }),
+      );
+    }, 5000);
     want(target);
     if (target < lastEpisode()) want(target + 1);
     episode.set(target);
     announce(titleOf(target));
     const settle = (joinedOffset: number, finalOffset: () => number) => {
-      setTimeout(() => {
+      // Started only once the flowing scroll has actually begun (see flowOn/flowBack):
+      // a slow load must not let this fire first and strand the late flow.
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        clearTimeout(watchdogTimer);
         transitioning = false;
+        pendingNextFlow = null;
+        pendingPrevFlow = null;
         if (episode() !== target) return;
         // Stop the flowing scroll where it was headed before the old episode is let go:
         // left running, it carries on to that offset in the new, shorter column and
@@ -265,12 +299,13 @@ export function ReaderPage(props: {
       // Next: join it below and flow across the band to its head, clear of the top bar.
       const targetY = Math.max(0, headHeight() + (blocks.get(from)?.height ?? 0) - clearance());
       range.set([from, target]);
-      const flowOn = () =>
+      const flowOn = () => {
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: targetY, animated: true }));
+        settle(targetY, () => headOffsetFor(target));
+      };
       // Flow once the next episode is laid out, or the scroll stops short of it.
       if (blocks.has(target)) flowOn();
       else pendingNextFlow = flowOn;
-      settle(targetY, () => headOffsetFor(target));
     } else {
       // Previous: join it above; once laid out, flow back up to its end.
       prepending = target;
@@ -409,7 +444,7 @@ export function ReaderPage(props: {
   /** Past the threshold: the change flows when the finger lets go. */
   let pendingGo: { target: number; atEnd: boolean } | null = null;
   const pull = (pageY: number) => {
-    if (!snap() || pulled || transitioning) return;
+    if (!snap() || pulled || transitioning || toc()) return;
     const view = room().height;
     const bottom = headHeight() + (blocks.get(episode())?.height ?? 0);
     const maxOffset = Math.max(0, bottom - view);
@@ -474,13 +509,13 @@ export function ReaderPage(props: {
     Clipboard.writeText(url);
     announce(`リンクをコピーしました ${url}`);
   };
-  const charCount = () => {
+  const charCount = computed(() => {
     try {
       return spokenOf(props, episode()).replace(/\s/g, "").length;
     } catch {
       return 0;
     }
-  };
+  });
   const workTitle = () => novel()?.title ?? props.workId;
   const paper = () => readerColors(settings().readerBackground);
   const paperBg = () => paper()?.bg ?? color.bg();
@@ -489,10 +524,15 @@ export function ReaderPage(props: {
     if (paper()) return "readerInk";
     return "default";
   };
-  const mutedTone = () => (paper() ? inkTone() : "muted");
-  const tocTone = (index: number): "accent" | "muted" | "default" => {
-    if (index === episode()) return "accent";
-    return index < episode() ? "muted" : "default";
+  const mutedTone = (): "readerMuted" | "readerPaperMuted" | "muted" => {
+    if (settings().readerBackground === "black") return "readerPaperMuted";
+    if (paper()) return "readerMuted";
+    return "muted";
+  };
+  const accentTone = (): "readerAccent" | "readerPaperAccent" | "accent" => {
+    if (settings().readerBackground === "black") return "readerPaperAccent";
+    if (paper()) return "readerAccent";
+    return "accent";
   };
   const updatedLabel = () => {
     const raw = novel()?.novelUpdatedAt;
@@ -583,6 +623,22 @@ export function ReaderPage(props: {
     </View>
   );
 
+  const serialWord = () => {
+    const n = novel();
+    if (n?.novelType === 2) return "短編";
+    return n?.end === 1 ? "連載中" : "完結済";
+  };
+  const openDetail = () => {
+    toc.set(false);
+    nav.push({
+      name: "detail",
+      source: props.source,
+      workId: props.workId,
+      title: workTitle(),
+      place: props.place ?? "library",
+    });
+  };
+
   return (
     <AppPage
       title={title()}
@@ -657,7 +713,7 @@ export function ReaderPage(props: {
                   }}
                 >
                   <Inset>
-                    <Txt kind="small" tone="accent" strong>
+                    <Txt kind="small" tone={accentTone()} strong>
                       前のエピソード ↑
                     </Txt>
                     <If when={snap()}>
@@ -701,7 +757,7 @@ export function ReaderPage(props: {
                   <If when={index() < lastEpisode()}>
                     <View style={[episodeBand(), readerGround(paperBg())]}>
                       <Inset>
-                        <Txt kind="small" tone="accent" strong>
+                        <Txt kind="small" tone={accentTone()} strong>
                           次のエピソード ↓
                         </Txt>
                         <Txt kind="title" tone={inkTone()}>
@@ -725,7 +781,7 @@ export function ReaderPage(props: {
             </Each>
             <If when={(range().at(-1) ?? 0) >= lastEpisode() && lastEpisode() > 0}>
               <Inset>
-                <Txt tone="muted">ここまでが最新の話です。</Txt>
+                <Txt tone={mutedTone()}>ここまでが最新の話です。</Txt>
               </Inset>
               {footer()}
             </If>
@@ -854,7 +910,10 @@ export function ReaderPage(props: {
                 />
                 <View style={flex1}>
                   <Txt lines={1} tone={inkTone()}>
-                    {`${title()}  ${charCount().toLocaleString()}文字 ・ ${episode()} / ${lastEpisode()} 話`}
+                    {title()}
+                  </Txt>
+                  <Txt kind="small" tone={mutedTone()} lines={1}>
+                    {`${charCount().toLocaleString()}文字 ・ ${episode()} / ${lastEpisode()} 話`}
                   </Txt>
                   <Txt kind="small" tone={mutedTone()} lines={1}>
                     {workTitle()}
@@ -865,79 +924,22 @@ export function ReaderPage(props: {
           </View>
         </If>
         <If when={toc()}>
-          <View style={[screen(), { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }]}>
-            <View style={{ paddingTop: tops().most }}>
-              <Inset>
-                <View style={{ ...row, gap: space.md }}>
-                  <IconButton icon="arrowLeft" label="戻る" onPress={() => toc.set(false)} />
-                  <Txt kind="title">目次</Txt>
-                </View>
-              </Inset>
-              <View style={divider()} />
-              <Inset>
-                <View
-                  accessibilityLabel="作品の詳細"
-                  style={{ ...row, justifyContent: "space-between" }}
-                  onPress={() => {
-                    toc.set(false);
-                    nav.push({
-                      name: "detail",
-                      source: props.source,
-                      workId: props.workId,
-                      title: workTitle(),
-                      place: props.place ?? "library",
-                    });
-                  }}
-                >
-                  <View style={flex1}>
-                    <Txt kind="title" lines={2}>
-                      {workTitle()}
-                    </Txt>
-                    <Txt tone="muted">{novel()?.writer ?? ""}</Txt>
-                    <Txt kind="small" tone="muted">
-                      {`${novel()?.end === 1 ? "完結済" : "連載中"} 全${lastEpisode()}話${updatedLabel()}`}
-                    </Txt>
-                  </View>
-                  <IconButton icon="caretRight" label="作品の詳細" onPress={() => toc.set(false)} />
-                </View>
-              </Inset>
-              <View style={divider()} />
-            </View>
-            <Scroll style={flex1} contentOffset={{ y: Math.max(0, (episode() - 2) * 56) }}>
-              <Each of={work()?.episodes ?? []} key={(e) => e.index}>
-                {(e) => (
-                  <View
-                    accessibilityLabel={titleOf(e().index)}
-                    style={{
-                      ...row,
-                      gap: space.md,
-                      height: space.xl * 2 + space.sm,
-                      paddingLeft: space.lg,
-                      paddingRight: space.lg,
-                    }}
-                    onPress={() => {
-                      toc.set(false);
-                      if (flow()) goEpisode(e().index, false);
-                      else turnTo(e().index);
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: space.sm,
-                        height: space.sm,
-                        borderRadius: space.xs,
-                        backgroundColor:
-                          e().index === episode() ? siteColor("kakuyomu") : "transparent",
-                      }}
-                    />
-                    <Txt tone={tocTone(e().index)} strong={e().index >= episode()} lines={1}>
-                      {titleOf(e().index)}
-                    </Txt>
-                  </View>
-                )}
-              </Each>
-            </Scroll>
-          </View>
+          <ReaderToc
+            top={tops().most}
+            workTitle={workTitle()}
+            writer={novel()?.writer ?? ""}
+            meta={`${serialWord()} 全${lastEpisode()}話${updatedLabel()}`}
+            episodes={work()?.episodes ?? []}
+            episode={episode()}
+            titleOf={titleOf}
+            onClose={() => toc.set(false)}
+            onDetail={openDetail}
+            onSelect={(index) => {
+              toc.set(false);
+              if (flow()) goEpisode(index, false);
+              else turnTo(index);
+            }}
+          />
         </If>
       </View>
     </AppPage>
