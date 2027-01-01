@@ -2,12 +2,15 @@ import type { JSX } from "nsh";
 import {
   badge,
   badgeDone,
+  Button,
   divider,
+  IconButton,
   metaBox,
   Entry,
   type EntryChoice,
   EntryTitle,
   row,
+  siteBar,
   space,
   Txt,
   View,
@@ -38,6 +41,14 @@ export function NovelTile(props: {
   meta?: string;
   /** Search/ranking card: story excerpt, points, genre, serial, updated, tags. */
   rich?: boolean;
+  /** Kakuyomu my-page row: site bar, one-line title, writer and meta, a read button. */
+  compact?: boolean;
+  /** Opens where the user stopped; the row itself opens the work's page. */
+  onRead?: () => void;
+  /** Choosing works: a check stands where the read button would. */
+  selecting?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
   /** Opens the work's page when unset. */
   onPress?: () => void;
   menu?: readonly EntryChoice[];
@@ -46,44 +57,84 @@ export function NovelTile(props: {
   const title = () => props.novel.title ?? "タイトルなし";
   const about = () => props.about ?? props.novel.writer ?? "";
   const name = () => (props.named === false ? undefined : titleKey(props.novel, props.place));
+  const head = () => (
+    <View style={{ flex: 1, minWidth: 0, gap: space.xs } satisfies Layout}>
+      <View testID={name()}>
+        <EntryTitle lines={props.compact === true ? 1 : 3}>{title()}</EntryTitle>
+      </View>
+      <If when={about() !== ""}>
+        <Txt kind="small" tone="muted" lines={1}>
+          {about()}
+        </Txt>
+      </If>
+      <If
+        when={
+          (props.meta !== undefined && props.meta !== "") ||
+          props.unread !== undefined ||
+          props.done === true
+        }
+      >
+        <View style={{ ...row, gap: space.sm } satisfies Layout}>
+          <If when={props.unread !== undefined}>
+            <View style={badge()}>
+              <Txt kind="small" tone="accent" strong>
+                {props.unread ?? ""}
+              </Txt>
+            </View>
+          </If>
+          <If when={props.done === true}>
+            <View style={badgeDone()}>
+              <Txt kind="small" tone="onAccent" strong>
+                最新話まで読破済み
+              </Txt>
+            </View>
+          </If>
+          <If when={props.meta !== undefined && props.meta !== ""}>
+            <View style={{ flex: 1, minWidth: 0 } satisfies Layout}>
+              <Txt kind="small" tone="muted" lines={1}>
+                {props.meta ?? ""}
+              </Txt>
+            </View>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
   return (
     <View>
       <Entry
         title={title()}
-        label={[title(), about(), props.note].filter((part) => part).join("。")}
+        label={[title(), about(), props.meta, props.unread, props.note]
+          .filter((part) => part)
+          .join("。")}
         note={props.note}
         menu={props.menu}
+        action={
+          props.compact === true ? (
+            <View>
+              <If when={props.selecting === true}>
+                <IconButton
+                  icon="checkSquare"
+                  label={props.selected === true ? "選択を外す" : "選択する"}
+                  on={props.selected === true}
+                  onPress={() => props.onToggle?.()}
+                />
+              </If>
+              <If when={props.selecting !== true && props.onRead !== undefined}>
+                <Button label="読む" variant="secondary" onPress={() => props.onRead?.()} />
+              </If>
+            </View>
+          ) : undefined
+        }
         onPress={() => (props.onPress ?? (() => openWork(props.novel, props.place)))()}
       >
-        <View testID={name()}>
-          <EntryTitle lines={3}>{title()}</EntryTitle>
-        </View>
-        <If when={about() !== ""}>
-          <Txt kind="small" tone="muted" lines={1}>
-            {about()}
-          </Txt>
-        </If>
-        <If when={props.meta !== undefined && props.meta !== ""}>
-          <View style={{ ...row, gap: space.sm } satisfies Layout}>
-            <If when={props.unread !== undefined}>
-              <View style={badge()}>
-                <Txt kind="small" tone="accent" strong>
-                  {props.unread ?? ""}
-                </Txt>
-              </View>
-            </If>
-            <If when={props.done === true}>
-              <View style={badgeDone()}>
-                <Txt kind="small" tone="onAccent" strong>
-                  最新話まで読破済み
-                </Txt>
-              </View>
-            </If>
-            <Txt kind="small" tone="muted" lines={1}>
-              {props.meta ?? ""}
-            </Txt>
+        <If when={props.compact === true}>
+          <View style={{ ...row, alignItems: "stretch", gap: space.md } satisfies Layout}>
+            <View style={siteBar(props.novel.source)} />
+            {head()}
           </View>
         </If>
+        <If when={props.compact !== true}>{head()}</If>
         <If when={props.rich === true}>
           <If when={(props.novel.story ?? "") !== ""}>
             <Txt kind="small" tone="muted" lines={3}>

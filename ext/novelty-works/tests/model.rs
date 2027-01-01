@@ -121,6 +121,7 @@ impl Site {
                 let answer = site.answer(&address);
                 async move { answer }.boxed_local()
             }),
+            wait: Box::new(|_| async {}.boxed_local()),
             later: Box::new(move |task| later.borrow_mut().push(task)),
         })
     }

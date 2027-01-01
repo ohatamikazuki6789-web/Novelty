@@ -160,6 +160,15 @@ export const episodeBand = () =>
 /** Reader paper colors. */
 export const readerPaper = (hex: string) => look({ flex: 1, backgroundColor: hex });
 export const siteColor = (source: string) => token(source);
+/** The site's color as a bar at a row's left, as Kakuyomu's my page marks a work. */
+export const siteBar = (source: string) =>
+  look({
+    width: space.xs,
+    alignSelf: "stretch",
+    backgroundColor: siteColor(source),
+    borderRadius: 2,
+    borderCurve: "continuous",
+  });
 
 /** A band / bar on the reader's paper color. */
 export const readerGround = (bg: string) =>

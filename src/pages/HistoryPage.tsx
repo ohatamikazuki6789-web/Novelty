@@ -37,6 +37,11 @@ function HistoryEntry(props: { item: () => Item }) {
     return item.kind === "day" ? item.label : null;
   };
   const novel = () => (props.item() as Read).novel;
+  const unreadLabel = () => {
+    const count = data.unreadCount(novel());
+    if (count === null) return "未読 不明";
+    return count > 0 ? `未読 ${count.toLocaleString()}話` : undefined;
+  };
   return (
     <View>
       <If when={day() !== null}>
@@ -46,8 +51,17 @@ function HistoryEntry(props: { item: () => Item }) {
         <NovelTile
           novel={novel()}
           place="history"
-          about={`第${novel().lastEpisodeId ?? 1}話`}
-          onPress={() => resumeWork(novel(), "history")}
+          compact
+          unread={unreadLabel()}
+          done={data.unreadCount(novel()) === 0 && (novel().lastEpisodeId ?? 0) > 0}
+          meta={[
+            data.viewedLabel(novel().viewedAt),
+            data.serialLabel(novel()),
+            (novel().lastEpisodeId ?? 0) > 0 ? `第${novel().lastEpisodeId}話まで` : "",
+          ]
+            .filter(Boolean)
+            .join(" ・ ")}
+          onRead={() => resumeWork(novel(), "history")}
           menu={[
             {
               label: "履歴から削除",

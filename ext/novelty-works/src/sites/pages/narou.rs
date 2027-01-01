@@ -299,6 +299,96 @@ fn without_blocks(html: &str, tags: &[&str]) -> String {
     out
 }
 
+/// The inside of the first element carrying `class` as a whole class
+/// name, nested elements of the same tag counted. The writer pages
+/// mark the article with classes; what stands outside them (the time,
+/// the pager, the comments) is not the article.
+fn element_by_class<'a>(html: &'a str, class: &str) -> Option<&'a str> {
+    let lower = html.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find(class) {
+        let at = from + rel;
+        let before = html[..at].chars().next_back();
+        let after = html[at + class.len()..].chars().next();
+        let whole = before.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            && after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        from = at + class.len();
+        if !whole {
+            continue;
+        }
+        // The tag this class stands in, and where its inside begins.
+        let Some(open) = html[..at].rfind('<') else {
+            continue;
+        };
+        let tag: String = html[open + 1..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if tag.is_empty() {
+            continue;
+        }
+        let Some(gt) = html[at..].find('>').map(|g| at + g) else {
+            continue;
+        };
+        if html[..gt].ends_with('/') {
+            return Some("");
+        }
+        let inner_start = gt + 1;
+        let open_tag = format!("<{tag}");
+        let close_tag = format!("</{tag}>");
+        let mut depth = 1usize;
+        let mut pos = inner_start;
+        while pos < html.len() {
+            let next_open = lower[pos..].find(&open_tag).map(|r| pos + r).filter(|&o| {
+                lower[o + open_tag.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c == '>' || c.is_whitespace() || c == '/')
+            });
+            let next_close = lower[pos..].find(&close_tag).map(|r| pos + r);
+            match (next_open, next_close) {
+                (Some(o), Some(c)) if o < c => {
+                    depth += 1;
+                    pos = o + open_tag.len();
+                }
+                (_, Some(c)) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(&html[inner_start..c]);
+                    }
+                    pos = c + close_tag.len();
+                }
+                _ => return None,
+            }
+        }
+        return None;
+    }
+    None
+}
+
+/// A weekday and a time at the head, as the writer pages write them
+/// after the date: （土） 12:34 is not body.
+fn without_when(text: &str) -> &str {
+    let mut rest = text.trim_start();
+    if rest.starts_with('（')
+        && let Some(end) = rest.find('）')
+    {
+        rest = rest[end + '）'.len_utf8()..].trim_start();
+    }
+    let bytes = rest.as_bytes();
+    if bytes.len() >= 5
+        && bytes[0].is_ascii_digit()
+        && bytes[1].is_ascii_digit()
+        && bytes[2] == b':'
+        && bytes[3].is_ascii_digit()
+        && bytes[4].is_ascii_digit()
+    {
+        rest = rest[5..].trim_start();
+    }
+    rest
+}
+
 fn plain(html: &str) -> String {
     let cleaned = without_blocks(html, &["script", "style", "noscript", "head"]);
     let broken = cleaned
@@ -383,15 +473,49 @@ pub fn narou_parse_blog_list(html: &str) -> Vec<crate::types::AuthorBlog> {
 
 /// One activity report entry whole: its title, date and body.
 ///
-/// The body is what stands in the article, from its heading to where
-/// the page furniture starts again; a date that cannot be read does
-/// not leave the body empty.
+/// The page marks the article: the headline, the info line with the
+/// date, and the first item of the blog panel is the body. What
+/// stands after it in the panel (the pager, the comments) and the
+/// time in the info line are not body. A page without that marking
+/// is read from its heading, and a date that cannot be read does
+/// not leave the body empty. The heading and date may stand inside
+/// a `header`, so that is not taken out whole.
 #[must_use]
 pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
+    if let Some(body_html) = element_by_class(html, "p-blogview")
+        .and_then(|panel| element_by_class(panel, "c-panel__item"))
+    {
+        let title = element_by_class(html, "c-panel__headline")
+            .map(|raw| tidy(&plain(raw)))
+            .filter(|title| !title.is_empty())
+            .or_else(|| {
+                find_between(html, "<title>", "</title>").map(|raw| {
+                    plain(raw)
+                        .split('｜')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned()
+                })
+            })
+            .unwrap_or_default();
+        let date = element_by_class(html, "p-blogview__info")
+            .and_then(|raw| {
+                dates_in(&plain(raw))
+                    .into_iter()
+                    .next()
+                    .map(|(_, date)| date)
+            })
+            .unwrap_or_default();
+        let body = tidy(&plain(body_html));
+        if !body.is_empty() {
+            return crate::types::AuthorBlogPost { title, date, body };
+        }
+    }
     let cleaned = without_blocks(
         html,
         &[
-            "script", "style", "noscript", "head", "header", "footer", "nav", "aside",
+            "script", "style", "noscript", "head", "footer", "nav", "aside",
         ],
     );
     let heading = find_between(&cleaned, "<h1", "</h1>")
@@ -419,13 +543,16 @@ pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
     let text = tidy(&plain(article));
     let dates = dates_in(&text);
     let (date, rest) = match dates.first() {
-        Some((at, date)) => (date.clone(), &text[at + date.len()..]),
+        Some((at, date)) => (date.clone(), without_when(&text[at + date.len()..])),
         None => (String::new(), &text[..]),
     };
     let mut end = rest.len();
     for mark in [
         "最新の活動報告",
+        "前の活動報告",
+        "次の活動報告",
         "コメントを書く",
+        "コメント一覧",
         "小説家になろう 小説を読もう",
     ] {
         if let Some(found) = rest.find(mark) {
@@ -439,7 +566,7 @@ pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
     // The heading and the date may stand either way round; what is
     // left of them at the head is not body either.
     if !date.is_empty() && body.starts_with(&date) {
-        body = body[date.len()..].trim_start().to_owned();
+        body = without_when(&body[date.len()..]).to_owned();
     }
     if !title.is_empty() && body.starts_with(&title) {
         body = body[title.len()..].trim_start().to_owned();
@@ -503,6 +630,27 @@ mod blog_tests {
         let post = narou_parse_blog_post(html);
         assert_eq!(post.title, "題");
         assert_eq!(post.date, "2026年01月02日");
+        assert_eq!(post.body, "本文です。");
+    }
+
+    #[test]
+    fn a_blog_post_reads_the_panel_not_the_pager_or_comments() {
+        // As the writer page stands: the headline and date inside a
+        // header, the weekday and time in the info line, and the
+        // pager and comments as later items of the same panel.
+        let html = "<html><head><title>題｜活動報告</title></head><body>                    <header><div class=\"c-panel__headline\">題</div>                    <div class=\"p-blogview__info\">2026年01月03日（土） 12:34</div></header>                    <div class=\"c-panel__body p-blogview\">                    <div class=\"c-panel__item\"><p>本文です。</p><div><p>続きです。</p></div></div>                    <div class=\"c-panel__item\">前の活動報告 次の活動報告</div>                    <div class=\"c-panel__item\">コメント一覧 コメントを書く</div>                    </div><footer>小説家になろう 小説を読もう</footer></body></html>";
+        let post = narou_parse_blog_post(html);
+        assert_eq!(post.title, "題");
+        assert_eq!(post.date, "2026年01月03日");
+        assert_eq!(post.body, "本文です。\n続きです。");
+    }
+
+    #[test]
+    fn a_blog_post_heading_inside_a_header_still_stands() {
+        let html = "<body><header><h1>題</h1><p>2026年01月03日（土） 12:34</p></header>                    <p>本文です。</p><p>コメント一覧</p></body>";
+        let post = narou_parse_blog_post(html);
+        assert_eq!(post.title, "題");
+        assert_eq!(post.date, "2026年01月03日");
         assert_eq!(post.body, "本文です。");
     }
 

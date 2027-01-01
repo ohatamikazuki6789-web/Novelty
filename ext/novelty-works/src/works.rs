@@ -50,6 +50,7 @@ impl Default for Held {
                 }
                 .boxed_local()
             }),
+            wait: Box::new(|how_long| async move { timer(how_long).await }.boxed_local()),
             later: Box::new(|task| {
                 Owner::detached().run(|| {
                     spawn(task);

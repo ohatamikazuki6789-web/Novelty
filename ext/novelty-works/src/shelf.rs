@@ -29,6 +29,8 @@ type Parts = HashMap<(Key, i32), Loading<Vec<i32>>>;
 pub struct Outside {
     /// The text at an address.
     pub fetch: Box<dyn Fn(String) -> LocalBoxFuture<'static, Result<String, String>>>,
+    /// Waits a while, so a site is not asked page after page at once.
+    pub wait: Box<dyn Fn(std::time::Duration) -> LocalBoxFuture<'static, ()>>,
     /// Goes on with something nobody waits for.
     pub later: Box<dyn Fn(LocalBoxFuture<'static, ()>)>,
 }
@@ -1344,10 +1346,16 @@ impl Shelf {
     pub async fn author_blog(&self, user_id: i64) -> Result<crate::types::AuthorBlogList, String> {
         // Read until a page brings nothing new; the cap only stops a
         // page that never ends, and then it is told, not cut quietly.
+        // One page past the cap is asked only to tell whether there
+        // is more: exactly the cap is not "only part shown". A breath
+        // stands between pages, as with the library's refreshing.
         const LAST_PAGE: i32 = 50;
         let mut all: Vec<crate::types::AuthorBlog> = Vec::new();
         let mut truncated = false;
-        for page in 1..=LAST_PAGE {
+        for page in 1..=LAST_PAGE + 1 {
+            if page > 1 {
+                (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
+            }
             let address = format!(
                 "https://mypage.syosetu.com/mypageblog/list/userid/{user_id}/{}",
                 if page > 1 {
@@ -1356,7 +1364,17 @@ impl Shelf {
                     String::new()
                 }
             );
-            let html = self.fetch(address).await?;
+            // The page past the cap is only a probe: its failure does
+            // not lose the fifty pages already had, it only leaves
+            // whether there is more untold, which is told as part.
+            let html = match self.fetch(address).await {
+                Ok(html) => html,
+                Err(_) if page > LAST_PAGE => {
+                    truncated = true;
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
             let found = crate::sites::pages::narou_parse_blog_list(&html);
             if found.is_empty() {
                 if page == 1 && html.contains("非公開") {
@@ -1368,11 +1386,14 @@ impl Shelf {
                 .into_iter()
                 .filter(|entry| !all.iter().any(|had| had.key == entry.key))
                 .collect();
+            if page > LAST_PAGE {
+                truncated = !fresh.is_empty();
+                break;
+            }
             if fresh.is_empty() {
                 break;
             }
             all.extend(fresh);
-            truncated = page == LAST_PAGE;
         }
         Ok(crate::types::AuthorBlogList {
             entries: all,
@@ -1407,10 +1428,15 @@ impl Shelf {
         &self,
         user_id: i64,
     ) -> Result<crate::types::AuthorBookmarks, String> {
+        // As the activity reports: one page past the cap is asked
+        // only to tell whether there is more, with a breath between.
         const LAST_PAGE: i32 = 50;
         let mut codes: Vec<String> = Vec::new();
         let mut truncated = false;
-        for page in 1..=LAST_PAGE {
+        for page in 1..=LAST_PAGE + 1 {
+            if page > 1 {
+                (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
+            }
             let address = format!(
                 "https://mypage.syosetu.com/mypagefavnovel/list/userid/{user_id}/{}",
                 if page > 1 {
@@ -1419,7 +1445,14 @@ impl Shelf {
                     String::new()
                 }
             );
-            let html = self.fetch(address).await?;
+            let html = match self.fetch(address).await {
+                Ok(html) => html,
+                Err(_) if page > LAST_PAGE => {
+                    truncated = true;
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
             let found = crate::sites::pages::narou_parse_bookmarks(&html);
             if found.is_empty() {
                 if page == 1 && html.contains("非公開") {
@@ -1427,6 +1460,10 @@ impl Shelf {
                         "ブックマークは非公開に設定されているため表示できません。".to_owned()
                     );
                 }
+                break;
+            }
+            if page > LAST_PAGE {
+                truncated = found.iter().any(|code| !codes.contains(code));
                 break;
             }
             let before = codes.len();
@@ -1438,11 +1475,13 @@ impl Shelf {
             if codes.len() == before {
                 break;
             }
-            truncated = page == LAST_PAGE;
         }
         let mut by_code: std::collections::HashMap<String, Novel> =
             std::collections::HashMap::new();
-        for chunk in codes.chunks(50) {
+        for (at, chunk) in codes.chunks(50).enumerate() {
+            if at > 0 {
+                (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
+            }
             let text = self.fetch(sites::by_ncodes(chunk)).await?;
             let found = sites::read_narou_list(Source::Narou, &text)
                 .map_err(|e| unread("ブックマーク", &e))?;

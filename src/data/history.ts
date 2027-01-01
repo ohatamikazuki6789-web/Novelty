@@ -1,5 +1,19 @@
 //! When a work was read, in words.
 
+/** "たった今閲覧" / "8時間前閲覧" / "3日前閲覧", as Kakuyomu's my page tells it. */
+export function viewedLabel(viewedAt: number | null | undefined, now = Date.now()): string {
+  if (!viewedAt) return "";
+  const minutes = Math.floor((now - viewedAt) / 60_000);
+  if (minutes < 1) return "たった今閲覧";
+  if (minutes < 60) return `${minutes}分前閲覧`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}時間前閲覧`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}日前閲覧`;
+  const d = new Date(viewedAt);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日閲覧`;
+}
+
 export function historyDateLabel(viewedAt: number, now: Date): string {
   const viewed = new Date(viewedAt);
   const viewedDay = new Date(viewed.getFullYear(), viewed.getMonth(), viewed.getDate());

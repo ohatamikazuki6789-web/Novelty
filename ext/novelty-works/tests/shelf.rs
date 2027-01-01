@@ -34,12 +34,13 @@ struct Site {
     down: Rc<RefCell<bool>>,
     kind: Rc<RefCell<&'static str>>,
     page_two_asks: Rc<RefCell<i32>>,
+    waits: Rc<RefCell<i32>>,
     later: Rc<RefCell<Vec<LocalBoxFuture<'static, ()>>>>,
 }
 
 impl Site {
     fn shelf(&self) -> Shelf {
-        let (site, later) = (self.clone(), Rc::clone(&self.later));
+        let (site, later, waits) = (self.clone(), Rc::clone(&self.later), Rc::clone(&self.waits));
         Shelf::new(Outside {
             fetch: Box::new(move |address| {
                 site.asked.borrow_mut().push(address.clone());
@@ -60,6 +61,10 @@ impl Site {
                     Ok(answer(&address, kind, page_two_asks))
                 }
                 .boxed_local()
+            }),
+            wait: Box::new(move |_| {
+                *waits.borrow_mut() += 1;
+                async {}.boxed_local()
             }),
             later: Box::new(move |task| later.borrow_mut().push(task)),
         })
@@ -95,6 +100,20 @@ fn is_toc(address: &str) -> bool {
 }
 
 fn answer(address: &str, kind: &str, page_two_asks: i32) -> String {
+    if address.contains("mypageblog/list") {
+        let page = address
+            .split("?p=")
+            .nth(1)
+            .and_then(|rest| rest.parse::<i32>().ok())
+            .unwrap_or(1);
+        let last = if kind == "blog51" { 51 } else { 50 };
+        if page > last {
+            return String::new();
+        }
+        return format!(
+            r#"<div>2026年01月01日 <a href="https://mypage.syosetu.com/mypageblog/view/userid/1/blogkey/{page}/">題{page}</a></div>"#
+        );
+    }
     if address.contains("novelapi") {
         // No total told, for the works whose end must be found by asking.
         if kind == "stale-total" {
@@ -298,4 +317,25 @@ async fn unknown_totals(site: &Site, shelf: &Shelf) {
     shelf.refresh(&key).await.unwrap();
     assert!(shelf.save_all(&key, || ()).await.unwrap());
     assert!(shelf.text(&key, 150, true).await.is_ok());
+}
+
+#[tokio::test]
+async fn author_blog_tells_part_shown_only_past_the_cap() {
+    // Exactly fifty pages: the fifty-first brings nothing, so all
+    // of it is shown and it is not told as only part.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "blog50";
+    let list = site.shelf().author_blog(1).await.unwrap();
+    assert_eq!(list.entries.len(), 50);
+    assert!(!list.truncated);
+    assert_eq!(*site.waits.borrow(), 50);
+
+    // Fifty-one pages: the fifty-first is asked only to tell that
+    // there is more, and its entries are not shown past the cap.
+    let site = Site::default();
+    *site.kind.borrow_mut() = "blog51";
+    let list = site.shelf().author_blog(1).await.unwrap();
+    assert_eq!(list.entries.len(), 50);
+    assert!(list.truncated);
+    assert_eq!(*site.waits.borrow(), 50);
 }

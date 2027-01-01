@@ -75,6 +75,7 @@ async fn library_search_reads_only_the_library_and_matches_its_fields() {
                 async { Err("network".to_owned()) }.boxed_local()
             }
         }),
+        wait: Box::new(|_| async {}.boxed_local()),
         later: Box::new(|_| {}),
     });
     let found = shelf.search_library("作者A").await.unwrap();

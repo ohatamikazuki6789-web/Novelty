@@ -35,6 +35,7 @@ import {
   refreshWork,
   removeFromLibrary,
   renameFolder,
+  resumeWork,
   settings,
 } from "../store";
 
@@ -305,9 +306,14 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
       <NovelTile
         novel={novel}
         place="library"
+        compact
         unread={unreadLabel()}
         done={unread() === 0 && (novel.lastEpisodeId ?? 0) > 0}
         meta={[data.serialLabel(novel), data.updatedLabel(novel)].filter(Boolean).join(" ・ ")}
+        onRead={() => resumeWork(novel, "library")}
+        selecting={selecting()}
+        selected={selected().has(keyOf(novel))}
+        onToggle={() => toggleSelected(novel)}
         onPress={selecting() ? () => toggleSelected(novel) : undefined}
         menu={
           selecting()
@@ -354,13 +360,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
                 },
               ]
         }
-      >
-        <If when={selecting()}>
-          <Txt kind="small" tone={selected().has(keyOf(novel)) ? "accent" : "muted"} strong>
-            {selected().has(keyOf(novel)) ? "選択中" : "タップで選択"}
-          </Txt>
-        </If>
-      </NovelTile>
+      />
     );
   };
 
