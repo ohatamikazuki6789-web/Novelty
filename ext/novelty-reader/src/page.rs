@@ -4,7 +4,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use novelty_works::types::Source;
 use novelty_works::works::at_hand;
-use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline};
+use nsh_core::canvas::{CanvasTextAlign, CanvasTextBaseline, LineJoin};
 use nsh_core::prelude::*;
 
 use crate::TextSetting;
@@ -47,6 +47,8 @@ pub fn EpisodeText(props: EpisodeTextProps) -> impl IntoElement {
         let paper = Painter::new()
             .fill_color(color)
             .stroke_color(color)
+            // Round joins: a mitered stroke puts spikes on a mincho letter's corners.
+            .line_join(LineJoin::Round)
             .text_align(CanvasTextAlign::Left)
             .text_baseline(CanvasTextBaseline::Top);
         let key = (props.source.get(), props.work_id.get());
@@ -114,9 +116,11 @@ fn draw(
     ops.into_iter().fold(paper, |mut paper, op| {
         if op.size.to_bits() != f32::to_bits(size) {
             size = op.size;
+            // Small letters (ruby) take a smaller share, or they fill in.
+            let share = embolden * (size / 18.0).clamp(0.35, 1.0);
             paper = paper
                 .font(&format!("{weight} {size}px {font}"))
-                .line_width(size * embolden);
+                .line_width(size * share);
         }
         let (x, y) = (x + op.x, y + op.y);
         // Stroked in its own color, a letter of a one-weight family stands heavier.

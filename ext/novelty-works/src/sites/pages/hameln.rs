@@ -89,7 +89,10 @@ pub fn hameln_parse_work(detail: &str, contents: &str, work_id: &str) -> Result<
     let status = row_text(detail, &["話数", "状態"]).unwrap_or_default();
     let episodes = hameln_parse_toc(contents, work_id);
     let count = episodes.as_array().map_or(0, Vec::len);
-    let short = status.contains("短編") || (count <= 1 && !status.contains("連載"));
+    // No contents page is no evidence of a short work: only the status, or a
+    // single episode actually seen, says so.
+    let short = status.contains("短編") || (count == 1 && !status.contains("連載"));
+    let known = short || count > 0 || status.contains("連載") || status.contains("完結");
     let total = row_text(detail, &["合計文字数", "総文字数", "文字数"])
         .and_then(|text| number_in(&text))
         .or_else(|| row_text(detail, &["文字数/話数"]).and_then(|text| number_in(&text)));
@@ -111,11 +114,23 @@ pub fn hameln_parse_work(detail: &str, contents: &str, work_id: &str) -> Result<
         "title": title,
         "writer": row_text(detail, &["作者"]),
         "story": row_text(detail, &["あらすじ"]),
-        "novelType": if short { 2 } else { 1 },
-        "end": if short || status.contains("完結") { 0 } else { 1 },
+        "novelType": if short { Some(2) } else if known { Some(1) } else { None },
+        "end": if short || status.contains("完結") {
+            Some(0)
+        } else if known {
+            Some(1)
+        } else {
+            None
+        },
         "keyword": keywords.join(" "),
         "allPoint": row_text(detail, &["総合評価"]).and_then(|text| number_in(&text)),
-        "generalAllNo": if short { 1 } else { count.max(1) },
+        "generalAllNo": if short {
+            Some(1)
+        } else if count > 0 {
+            i64::try_from(count).ok()
+        } else {
+            None
+        },
         "totalChars": total,
         "novelUpdatedAt": row_text(detail, &["最終投稿日", "最終更新日", "更新日"])
             .and_then(|text| date_in(&text)),
@@ -154,7 +169,7 @@ pub fn hameln_parse_toc(html: &str, work_id: &str) -> Value {
             .map(|part| text_of(part.split("</a").next().unwrap_or(part)))
             .filter(|text| !text.is_empty());
         // The date stands in the same row, after the link.
-        let row_end = after.find("</tr>").unwrap_or(after.len().min(600));
+        let row_end = after.find("</tr>").unwrap_or_else(|| after.len().min(600));
         let update = date_in(&text_of(&after[..row_end.min(after.len())]));
         let url = format!("https://syosetu.org/novel/{work_id}/{number}.html");
         if episodes
@@ -187,7 +202,7 @@ pub fn hameln_parse_toc(html: &str, work_id: &str) -> Value {
 /// Works of a search or ranking page: every `/novel/{id}/` title link, with
 /// what stands after it until the next work.
 #[must_use]
-pub fn hameln_parse_list(html: &str) -> Value {
+pub fn hameln_parse_list(html: &str, page: i32) -> Value {
     let mut novels = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find("/novel/") {
@@ -208,7 +223,7 @@ pub fn hameln_parse_list(html: &str) -> Value {
             continue;
         }
         // What follows until the next work: the writer, the date, the story, the counts.
-        let chunk_end = rest.find("/novel/").unwrap_or(rest.len().min(6000));
+        let chunk_end = rest.find("/novel/").unwrap_or_else(|| rest.len().min(6000));
         let chunk = &rest[..chunk_end.min(rest.len())];
         let plain = text_of(chunk);
         let writer = chunk
@@ -217,9 +232,7 @@ pub fn hameln_parse_list(html: &str) -> Value {
             .and_then(|part| part.split('>').nth(1))
             .map(|part| text_of(part.split("</a").next().unwrap_or(part)))
             .filter(|name| !name.is_empty());
-        let updated = plain
-            .split_whitespace()
-            .find_map(|word| date_in(word).filter(|_| word.contains('/')));
+        let updated = updated_in(&plain);
         let favorites = plain.split("お気に入り：").nth(1).and_then(number_in);
         novels.push(json!({
             "source": "hameln",
@@ -240,7 +253,39 @@ pub fn hameln_parse_list(html: &str) -> Value {
     json!({
         "novels": novels,
         "allCount": all_count,
-        "hasNextPage": html.contains("page=") && novels.len() >= 20,
+        "hasNextPage": has_next_page(html, page)
+            || (novels.len() >= 20 && all_count > i64::from(page) * 20),
+    })
+}
+
+/// The update date of a list chunk, its time kept: the date and the time
+/// stand as two words, "2025/11/09 22:20", and are read together.
+fn updated_in(plain: &str) -> Option<String> {
+    let words: Vec<&str> = plain.split_whitespace().collect();
+    words.iter().enumerate().find_map(|(at, word)| {
+        if !word.contains('/') && !word.contains('年') {
+            return None;
+        }
+        let with_time = words
+            .get(at + 1)
+            .filter(|next| next.contains(':'))
+            .map(|next| format!("{word} {next}"));
+        date_in(with_time.as_deref().unwrap_or(word))
+    })
+}
+
+/// Whether a list goes on: a link to a page after this one, or a "next" link.
+/// A "previous" link alone, on the last page, is not one.
+fn has_next_page(html: &str, page: i32) -> bool {
+    if html.contains("次へ") || html.contains("次のページ") {
+        return true;
+    }
+    html.split("page=").skip(1).any(|rest| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<i32>()
+            .is_ok_and(|next| next > page)
     })
 }
 
@@ -274,7 +319,7 @@ pub fn hameln_parse_episode(html: &str) -> Value {
         .split("id=\"honbun\"")
         .nth(1)
         .and_then(|part| part.split_once('>').map(|(_, rest)| rest))
-        .map(|rest| {
+        .map_or_else(String::new, |rest| {
             let mut end = rest.len();
             for marker in ["id=\"atogaki\"", "id=\"footer\"", "class=\"footer\""] {
                 if let Some(at) = rest.find(marker) {
@@ -283,8 +328,7 @@ pub fn hameln_parse_episode(html: &str) -> Value {
                 }
             }
             rest[..end].to_owned()
-        })
-        .unwrap_or_default();
+        });
     json!({ "title": title, "bodyHtml": body })
 }
 
@@ -334,11 +378,27 @@ mod tests {
                <p>これはあらすじの文章で、四十文字以上ある長い説明文です。続きもここに書かれています。</p>
                通算UA：10,076｜お気に入り：48｜感想：0
                <a href="/novel/456/">作品B</a>"#,
+            1,
         );
         assert_eq!(list["allCount"], 2);
         assert_eq!(list["novels"][0]["title"], "作品A");
         assert_eq!(list["novels"][0]["writer"], "作者名");
         assert_eq!(list["novels"][0]["fav"], 48);
+        assert_eq!(list["novels"][0]["novelUpdatedAt"], "2025-11-09 22:20");
+        assert_eq!(list["hasNextPage"], false);
+        // The last page links back only; a page after this one is a next page.
+        assert!(!has_next_page(r#"<a href="?page=1">前へ</a>"#, 2));
+        assert!(has_next_page(r#"<a href="?page=3">3</a>"#, 2));
+        // No contents page: a work is not called short or finished for that.
+        let unknown = hameln_parse_work(
+            "<table><tr><td>タイトル</td><td>作品</td></tr></table>",
+            "",
+            "123",
+        )
+        .unwrap();
+        assert!(unknown["novelType"].is_null());
+        assert!(unknown["end"].is_null());
+        assert!(unknown["generalAllNo"].is_null());
         let episode = hameln_parse_episode(
             "<title>第一話 - ハーメルン</title><div id=\"honbun\"><p id=\"1\">本文</p></div><div id=\"footer\">x</div>",
         );

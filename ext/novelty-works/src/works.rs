@@ -51,6 +51,18 @@ impl Default for Held {
     }
 }
 
+/// A folder's name, trimmed: an empty one is refused here as well as on screen.
+/// # Errors
+/// When nothing but space was given.
+fn folder_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        Err("フォルダの名前がありません".to_owned())
+    } else {
+        Ok(name)
+    }
+}
+
 thread_local! {
     /// That shelf again, for what TSX calls without awaiting it: no global is to be had there.
     static LAST: RefCell<Option<Shelf>> = const { RefCell::new(None) };
@@ -208,14 +220,16 @@ impl Works {
     /// # Errors
     /// When the database cannot be written.
     pub async fn create_folder(name: String) -> Result<Changes, String> {
-        at_hand().create_folder(name.trim()).await?;
+        let name = folder_name(&name)?;
+        at_hand().create_folder(name).await?;
         now(&[Part::Folders], None).await
     }
 
     /// # Errors
     /// When the database cannot be written.
     pub async fn rename_folder(id: i32, name: String) -> Result<Changes, String> {
-        at_hand().rename_folder(i64::from(id), name.trim()).await?;
+        let name = folder_name(&name)?;
+        at_hand().rename_folder(i64::from(id), name).await?;
         now(&[Part::Folders], None).await
     }
 

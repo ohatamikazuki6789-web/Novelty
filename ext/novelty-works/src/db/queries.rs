@@ -123,7 +123,9 @@ insert into novels (
 )
 on conflict(source, work_id) do update set
   title = excluded.title, writer = excluded.writer, user_id = excluded.user_id,
-  story = excluded.story, novel_type = excluded.novel_type, \"end\" = excluded.\"end\",
+  story = excluded.story,
+  novel_type = coalesce(excluded.novel_type, novels.novel_type),
+  \"end\" = coalesce(excluded.\"end\", novels.\"end\"),
   genre_id = excluded.genre_id, isr15 = excluded.isr15, isbl = excluded.isbl, isgl = excluded.isgl,
   iszankoku = excluded.iszankoku, istensei = excluded.istensei, istenni = excluded.istenni,
   keyword = excluded.keyword, global_point = excluded.global_point, fav = excluded.fav,
@@ -131,7 +133,8 @@ on conflict(source, work_id) do update set
   all_point = excluded.all_point, point_count = excluded.point_count,
   daily_point = excluded.daily_point, weekly_point = excluded.weekly_point,
   monthly_point = excluded.monthly_point, quarter_point = excluded.quarter_point,
-  yearly_point = excluded.yearly_point, general_all_no = excluded.general_all_no,
+  yearly_point = excluded.yearly_point,
+  general_all_no = coalesce(excluded.general_all_no, novels.general_all_no),
   total_chars = coalesce(excluded.total_chars, novels.total_chars),
   novel_updated_at = excluded.novel_updated_at, cached_at = excluded.cached_at,
   is_private = excluded.is_private

@@ -432,14 +432,20 @@ impl Shelf {
                 format!("https://syosetu.org/novel/{}/{}.html", key.1, meta.index)
             }),
         };
-        let html = self.fetch(address.clone()).await?;
-        // An R-18 work stands on the h. host: the main one answers without the text.
-        let html = if key.0 == Source::Hameln && !html.contains("honbun") {
-            self.fetch(address.replacen("https://syosetu.org", "https://h.syosetu.org", 1))
-                .await
-                .unwrap_or(html)
+        let first = self.fetch(address.clone()).await;
+        // An R-18 work stands on the h. host: the main one answers without the
+        // text, or not at all. Either way the other host is asked, and only
+        // when both fail is the first error the one reported.
+        let html = if key.0 == Source::Hameln
+            && first.as_ref().map_or(true, |html| !html.contains("honbun"))
+        {
+            let other = address.replacen("https://syosetu.org", "https://h.syosetu.org", 1);
+            match self.fetch(other).await {
+                Ok(html) if html.contains("honbun") || first.is_err() => html,
+                _ => first?,
+            }
         } else {
-            html
+            first?
         };
         let (hybrid, title) = sites::read_episode(key.0, short, &html);
         Ok(Text {
@@ -863,7 +869,7 @@ impl Shelf {
     /// When the site does not answer.
     pub async fn search(&self, query: &SearchInput, page: i32) -> Result<Listed, String> {
         let text = self.fetch(sites::search(query, page)).await?;
-        sites::read_search(query.source, &text)
+        sites::read_search(query.source, page, &text)
             .map(|found| self.works_of(found))
             .map_err(|e| unread("検索", &e))
     }

@@ -207,7 +207,7 @@ export function EpisodeSheet(props: {
           embolden={
             settings().readerFont === "gothic"
               ? 0
-              : { standard: 0, bold: 0.04, bolder: 0.08 }[settings().readerWeight]
+              : { standard: 0, bold: 0.04, bolder: 0.06 }[settings().readerWeight]
           }
           color={paperInk()}
         />

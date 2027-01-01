@@ -80,7 +80,7 @@ async fn a_copy_takes_the_place_of_what_is_kept_and_nothing_else_does() {
     database(&wrong, "CREATE TABLE songs (id INTEGER)").await;
     let error = backup::stage_import(&wrong).await.unwrap_err();
     assert_eq!(error, "Noveltyのバックアップファイルではありません。");
-    database(&wrong, "CREATE TABLE novels (id); PRAGMA user_version = 21").await;
+    database(&wrong, "CREATE TABLE novels (id); PRAGMA user_version = 23").await;
     let error = backup::stage_import(&wrong).await.unwrap_err();
     assert!(error.contains("新しいバージョン"), "{error}");
     // Half of it, as from a download that was cut short.

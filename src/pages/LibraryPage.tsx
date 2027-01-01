@@ -12,6 +12,8 @@ import {
   ListGroup,
   row,
   screen,
+  Scroll,
+  Sheet,
   showError,
   SiteTabs,
   space,
@@ -36,6 +38,8 @@ import {
 } from "../store";
 
 const wrap = { ...row, flexWrap: "wrap", gap: space.sm } satisfies Layout;
+/** One line of chips, however many folders there are: it scrolls sideways. */
+const chipRow = { ...row, gap: space.sm } satisfies Layout;
 const keyOf = (n: data.Novel) => `${n.source}:${n.workId}`;
 
 async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
@@ -77,6 +81,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const folderName = signal("");
   const editingFolder = signal<number | null>(null);
   const selecting = signal(false);
+  const moveOpen = signal(false);
   const selected = signal<ReadonlySet<string>>(new Set());
   const search = createSearch(() => props.active, "library");
   // Fill in episode counts / update dates once, a few at a time, without hammering the sites.
@@ -117,9 +122,21 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
 
   const genres = computed(() => data.GENRES[sourceFilter() || "narou"]);
 
+  /** What is chosen belongs to the tab and folder it was chosen in. */
+  const clearSelection = () => {
+    selected.set(new Set());
+    moveOpen.set(false);
+  };
+
   const setSource = (value: data.Source | "") => {
     sourceFilter.set(value);
     genreId.set("");
+    clearSelection();
+  };
+
+  const setFolder = (value: string) => {
+    folderFilter.set(value);
+    clearSelection();
   };
 
   const submitFolder = async () => {
@@ -150,7 +167,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     if (!ok) return;
     try {
       await deleteFolder(folder.id);
-      if (folderFilter() === String(folder.id)) folderFilter.set("");
+      if (folderFilter() === String(folder.id)) setFolder("");
       if (editingFolder() === folder.id) {
         editingFolder.set(null);
         folderName.set("");
@@ -167,11 +184,11 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     else next.add(keyOf(novel));
     selected.set(next);
   };
-  const selectedWorks = () => libraryWorks().filter((n) => selected().has(keyOf(n)));
+  const selectedWorks = () => shown().filter((n) => selected().has(keyOf(n)));
   const moveSelected = async (folderId: number | null, folderName?: string) => {
     if (selected().size === 0) return;
     await move(selectedWorks(), folderId, folderName);
-    selected.set(new Set());
+    clearSelection();
     selecting.set(false);
   };
 
@@ -186,7 +203,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     <Button
       label={`${label} ${countIn(value)}`}
       variant={folderFilter() === value ? "primary" : "secondary"}
-      onPress={() => folderFilter.set(value)}
+      onPress={() => setFolder(value)}
     />
   );
 
@@ -303,41 +320,61 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
             />
           </SiteTabs>
           <Inset>
-            <View style={wrap}>
-              {folderChip("", "すべて")}
-              {libraryFolders().map((f) => folderChip(String(f.id), f.name))}
-              {folderChip("none", "未分類")}
-            </View>
+            <Scroll horizontal>
+              <View style={chipRow}>
+                {folderChip("", "すべて")}
+                {libraryFolders().map((f) => folderChip(String(f.id), f.name))}
+                {folderChip("none", "未分類")}
+              </View>
+            </Scroll>
             <If when={selecting()}>
-              <View style={wrap}>
+              <View style={chipRow}>
                 <Txt strong>{`${selected().size}件選択中`}</Txt>
-                {libraryFolders().map((f) => (
-                  <Button
-                    label={`「${f.name}」へ移動`}
-                    variant="secondary"
-                    onPress={() => {
-                      void moveSelected(f.id, f.name);
-                    }}
-                  />
-                ))}
                 <Button
-                  label="フォルダから外す"
+                  label="移動先を選ぶ"
                   variant="secondary"
-                  onPress={() => {
-                    void moveSelected(null);
-                  }}
+                  onPress={() => moveOpen.set(true)}
                 />
                 <Button
                   label="完了"
                   variant="text"
                   onPress={() => {
                     selecting.set(false);
-                    selected.set(new Set());
+                    clearSelection();
                   }}
                 />
               </View>
             </If>
           </Inset>
+          <Sheet
+            title={`${selected().size}件の移動先`}
+            open={moveOpen()}
+            onClose={() => moveOpen.set(false)}
+          >
+            <Inset>
+              <ListGroup title="フォルダ">
+                {libraryFolders().map((f) => (
+                  <ListItem
+                    title={`「${f.name}」へ移動`}
+                    onPress={() => {
+                      void moveSelected(f.id, f.name);
+                    }}
+                  />
+                ))}
+                <ListItem
+                  title="フォルダから外す"
+                  onPress={() => {
+                    void moveSelected(null);
+                  }}
+                />
+              </ListGroup>
+              <If when={libraryFolders().length === 0}>
+                <Txt kind="small" tone="muted">
+                  フォルダがまだありません。フォルダのボタンから作れます。
+                </Txt>
+              </If>
+            </Inset>
+          </Sheet>
           <Entries
             above="tabs"
             each={shown()}

@@ -290,11 +290,11 @@ pub fn read_narou_list(source: Source, text: &str) -> Result<Listed, String> {
 
 /// # Errors
 /// When the page is not what it was.
-pub fn read_search(source: Source, text: &str) -> Result<Listed, String> {
+pub fn read_search(source: Source, page: i32, text: &str) -> Result<Listed, String> {
     match source {
         Source::Narou | Source::Nocturne => read_narou_list(source, text),
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
-        Source::Hameln => Ok(listed(pages::hameln_parse_list(text))),
+        Source::Hameln => Ok(listed(pages::hameln_parse_list(text, page))),
     }
 }
 
@@ -306,7 +306,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
             found.has_more = narou_goes_on(found.novels.len(), page);
             found
         }),
-        Source::Hameln => Ok(listed(pages::hameln_parse_list(text))),
+        Source::Hameln => Ok(listed(pages::hameln_parse_list(text, page))),
         Source::Kakuyomu => {
             pages::kakuyomu_parse_ranking(text)
                 .map(listed)
@@ -432,6 +432,7 @@ mod tests {
         assert!(work(Source::Nocturne, "N1AB").contains("novel18api/api/?ncode=n1ab&nocgenre=1"));
         let listed = read_search(
             Source::Nocturne,
+            1,
             r#"[{"allcount":1},{"title":"T","ncode":"N1AB","noveltype":1,"end":1,"general_all_no":3}]"#,
         )
         .unwrap();
