@@ -107,6 +107,14 @@ export function ReaderSettingsPage() {
             />
           ) : null}
           <SwitchRow
+            title="左右端タップで話移動"
+            subtitle="画面の左端をタップすると前の話、右端をタップすると次の話へ進みます。縦書きのページ送りではページがめくれます。真ん中のタップで操作バーを出すのはどちらでもできます"
+            checked={s().isEdgeTapMove}
+            onChange={({ checked }) => {
+              void updateSetting("isEdgeTapMove", checked);
+            }}
+          />
+          <SwitchRow
             title="ルビを表示"
             subtitle="オフにすると行間をさらに狭くできます"
             checked={s().isRubyEnabled}

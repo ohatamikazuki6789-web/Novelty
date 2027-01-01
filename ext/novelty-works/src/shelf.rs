@@ -101,6 +101,27 @@ struct Inner {
     writes: Cell<u32>,
     /// Which database is open: work begun before a restore must not write into it.
     epoch: Cell<u32>,
+    /// Hameln pages the in-app web view fetched once the user had passed
+    /// the site's access check there, by address, with when each was had.
+    /// The check's cookie never leaves the web view (it is `HttpOnly` and
+    /// no API gives it out, and the native fetch keeps another store),
+    /// so the page itself is brought over and kept in memory a while.
+    hameln_pages: RefCell<HashMap<String, (i64, String)>>,
+}
+
+/// How long a page brought over from the web view stands in for asking
+/// the site: about as long as the access check itself is remembered.
+const HAMELN_PAGE_MS: i64 = 30 * 60 * 1000;
+
+fn hameln_address(address: &str) -> bool {
+    address.starts_with("https://syosetu.org/") || address.starts_with("https://h.syosetu.org/")
+}
+
+fn access_check_page(html: &str) -> bool {
+    html.contains("Just a moment")
+        || html.contains("cf-chl")
+        || html.contains("challenge-platform")
+        || html.contains("Attention Required")
 }
 
 fn parsed<T: DeserializeOwned>(json: &str) -> Result<T, String> {
@@ -198,22 +219,42 @@ impl Shelf {
             saving: RefCell::default(),
             writes: Cell::new(0),
             epoch: Cell::new(0),
+            hameln_pages: RefCell::default(),
         }))
     }
 
+    /// A Hameln page the web view fetched after the access check there.
+    /// Only that site's addresses, and not the check page itself.
+    /// # Errors
+    /// When the address is not Hameln's, or the page is the check page.
+    pub fn take_hameln_page(&self, address: String, html: String) -> Result<(), String> {
+        if !hameln_address(&address) {
+            return Err("ハーメルンのページではありません".to_owned());
+        }
+        if html.len() > 2 * 1024 * 1024 || access_check_page(&html) {
+            return Err("アクセス確認のページのままです".to_owned());
+        }
+        let mut pages = self.0.hameln_pages.borrow_mut();
+        pages.retain(|_, (at, _)| now_ms().saturating_sub(*at) < HAMELN_PAGE_MS);
+        pages.insert(address, (now_ms(), html));
+        Ok(())
+    }
+
     async fn fetch(&self, address: String) -> Result<String, String> {
+        if hameln_address(&address) {
+            let pages = self.0.hameln_pages.borrow();
+            if let Some((at, html)) = pages.get(&address)
+                && now_ms().saturating_sub(*at) < HAMELN_PAGE_MS
+            {
+                return Ok(html.clone());
+            }
+        }
         let text = (self.0.outside.fetch)(address.clone())
             .await
             .map_err(|e| unread("通信", &e))?;
         // Nocturne's age check answers instead of the page when it is not passed:
         // say so, rather than read it as a work with no episodes.
-        if (address.starts_with("https://syosetu.org/")
-            || address.starts_with("https://h.syosetu.org/"))
-            && (text.contains("Just a moment")
-                || text.contains("cf-chl")
-                || text.contains("challenge-platform")
-                || text.contains("Attention Required"))
-        {
+        if hameln_address(&address) && access_check_page(&text) {
             return Err(unread(
                 "アクセス確認",
                 "Cloudflareのアクセス確認に止められました",
@@ -1232,6 +1273,37 @@ mod tests {
             next_part(Source::Narou, &range(1, 150), &none, 200),
             Some(2)
         );
+    }
+
+    #[test]
+    fn a_hameln_page_from_the_web_view_stands_in_for_asking() {
+        let shelf = Shelf::new(Outside {
+            fetch: Box::new(|_| async { Err("HTTP 403".to_owned()) }.boxed_local()),
+            later: Box::new(|_| {}),
+        });
+        let address = "https://syosetu.org/?mode=rank_day".to_owned();
+        // The check page itself, and another site's page, are refused.
+        assert!(
+            shelf
+                .take_hameln_page(
+                    address.clone(),
+                    "<title>Just a moment...</title>".to_owned()
+                )
+                .is_err()
+        );
+        assert!(
+            shelf
+                .take_hameln_page(
+                    "https://example.com/".to_owned(),
+                    "<html></html>".to_owned()
+                )
+                .is_err()
+        );
+        shelf
+            .take_hameln_page(address.clone(), "<html>ranking</html>".to_owned())
+            .unwrap();
+        let pages = shelf.0.hameln_pages.borrow();
+        assert_eq!(pages[&address].1, "<html>ranking</html>");
     }
 
     #[test]

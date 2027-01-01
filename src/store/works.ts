@@ -155,6 +155,8 @@ export const charCountOf = (work: WorkId, episode: number): number =>
 
 export const ranking = (input: RankingInput, pages: number): Promise<Listed> =>
   Works.ranking(input, pages);
+/** A Hameln page the in-app web view fetched after its access check. */
+export const hamelnPage = (address: string, html: string): void => Works.hamelnPage(address, html);
 export const search = (query: SearchInput, page: number): Promise<Listed> =>
   Works.search(query, page);
 export const searchLibrary = (word: string): Promise<Novel[]> => Works.searchLibrary(word);

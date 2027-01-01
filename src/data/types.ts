@@ -17,6 +17,10 @@ export interface Settings {
   isVertical: boolean;
   isIncognito: boolean;
   isPageFlip: boolean;
+  /** Tapping the left or right edge of the paper goes to the previous or
+      next episode (in vertical page-flip, it turns the page instead).
+      The middle tap that shows the bars works either way. */
+  isEdgeTapMove: boolean;
   /** Scrolling down goes on into the next episode, set horizontally. Episodes are parted:
       a strong pull at the end of one goes on to the next, instead of running into it. */
   isContinuousScroll: boolean;

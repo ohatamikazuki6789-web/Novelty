@@ -27,7 +27,9 @@ export type Route =
   | { name: "about" }
   | { name: "licenses" }
   | { name: "license"; title: string; texts: string[] }
-  | { name: "gallery" };
+  | { name: "gallery" }
+  /** Hameln in the app's web view, where its access check can be passed. */
+  | { name: "hameln-web"; url: string };
 
 export const nav = createNavStack<Route>([{ name: "home" }]);
 

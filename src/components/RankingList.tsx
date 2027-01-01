@@ -14,7 +14,7 @@ import {
   View,
 } from "novelty-ui";
 import * as data from "../data";
-import { ranking as askRanking } from "../store";
+import { nav, ranking as askRanking } from "../store";
 import { NovelTile } from "./NovelTile";
 
 const failed = { ...center, gap: space.sm } satisfies Layout;
@@ -46,7 +46,24 @@ export function RankingList(props: {
           icon="warningCircle"
           title={error()?.title ?? "エラーが発生しました"}
           description={error()?.message ?? ""}
-          action={<Button label="再試行" variant="secondary" onPress={() => ranking.refetch()} />}
+          action={
+            props.input.source === "hameln" ? (
+              <View style={failed}>
+                <Button label="再試行" variant="secondary" onPress={() => ranking.refetch()} />
+                <Button
+                  label="アプリ内でハーメルンを開く"
+                  onPress={() =>
+                    nav.push({
+                      name: "hameln-web",
+                      url: `https://syosetu.org/?mode=${props.input.path}`,
+                    })
+                  }
+                />
+              </View>
+            ) : (
+              <Button label="再試行" variant="secondary" onPress={() => ranking.refetch()} />
+            )
+          }
         />
       </If>
       <If when={ranking()?.novels.length === 0}>

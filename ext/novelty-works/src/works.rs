@@ -371,6 +371,15 @@ impl Works {
         now(&[Part::Saved], Some(&key)).await
     }
 
+    /// A Hameln page the in-app web view fetched once the user had passed
+    /// the site's access check there; it stands in for asking the site
+    /// for a while, as the check's cookie cannot leave the web view.
+    /// # Errors
+    /// When the address is not Hameln's, or the page is the check page.
+    pub fn hameln_page(address: String, html: String) -> Result<(), String> {
+        at_hand().take_hameln_page(address, html)
+    }
+
     /// The first pages of a ranking.
     /// # Errors
     /// When the site does not answer.

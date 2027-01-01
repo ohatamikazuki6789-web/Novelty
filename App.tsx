@@ -24,6 +24,7 @@ import { AuthorPage } from "./src/pages/AuthorPage";
 import { DetailPage } from "./src/pages/DetailPage";
 import { DownloadsPage } from "./src/pages/DownloadsPage";
 import { GalleryPage } from "./src/pages/GalleryPage";
+import { HamelnWebPage } from "./src/pages/HamelnWebPage";
 import { HomePage } from "./src/pages/HomePage";
 import { LicensePage, LicensesPage } from "./src/pages/LicensesPage";
 import { ReaderPage } from "./src/pages/ReaderPage";
@@ -106,6 +107,8 @@ function App() {
                 return <LicensePage title={route.title} texts={route.texts} />;
               case "gallery":
                 return <GalleryPage />;
+              case "hameln-web":
+                return <HamelnWebPage url={route.url} />;
             }
           }}
         </NavStack>

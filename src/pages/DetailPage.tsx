@@ -559,7 +559,22 @@ export function DetailPage(props: {
           icon="warningCircle"
           title={detailError()?.title ?? "エラーが発生しました"}
           description={detailError()?.message ?? ""}
-          action={<Button label="再試行" variant="secondary" onPress={() => known.refetch()} />}
+          action={
+            <View style={{ ...row, gap: space.sm, flexWrap: "wrap", justifyContent: "center" }}>
+              <Button label="再試行" variant="secondary" onPress={() => known.refetch()} />
+              {props.source === "hameln" ? (
+                <Button
+                  label="アプリ内でハーメルンを開く"
+                  onPress={() =>
+                    nav.push({
+                      name: "hameln-web",
+                      url: `https://syosetu.org/?mode=ss_detail&nid=${props.workId}`,
+                    })
+                  }
+                />
+              ) : null}
+            </View>
+          }
         />
       </If>
       <If when={detailError() === null && !ready() && !initialLoading()}>
@@ -571,7 +586,20 @@ export function DetailPage(props: {
           }
           action={
             refreshError() ? (
-              <Button label="再試行" variant="secondary" onPress={() => refresh.refetch()} />
+              <View style={{ ...row, gap: space.sm, flexWrap: "wrap", justifyContent: "center" }}>
+                <Button label="再試行" variant="secondary" onPress={() => refresh.refetch()} />
+                {props.source === "hameln" ? (
+                  <Button
+                    label="アプリ内でハーメルンを開く"
+                    onPress={() =>
+                      nav.push({
+                        name: "hameln-web",
+                        url: `https://syosetu.org/?mode=ss_detail&nid=${props.workId}`,
+                      })
+                    }
+                  />
+                ) : null}
+              </View>
             ) : undefined
           }
         />

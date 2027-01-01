@@ -585,13 +585,18 @@ export function ReaderPage(props: {
       pendingGo = { target: before, atEnd: true };
     }
   };
-  /** The middle shows the bar. The sides turn pages, and episodes where there are none. */
+  /**
+   * The middle shows the bar. The sides go to the previous or next episode
+   * (left and right), or turn the page in vertical page-flip, where reading
+   * runs right to left. With edge taps off, the sides do nothing and only
+   * the middle tap is left.
+   */
   const tap = (x: number, width: number) => {
     if (sr() || width <= 0 || touch.moved) return;
     const side = Math.sign(Math.trunc((x / width - 0.5) / 0.2)) as -1 | 0 | 1;
     if (side === 0) bar.set(!bar());
-    else if (flow()) return;
-    else if (!settings().isVertical) move(side);
+    else if (!settings().isEdgeTapMove) return;
+    else if (!settings().isVertical || flow()) move(side);
     else if (settings().isPageFlip) turnPage(side === 1 ? -1 : 1);
   };
 
