@@ -497,8 +497,9 @@ mod db_tests {
             .iter()
             .find(|row| row["workId"] == "n2")
             .unwrap();
-        // None of the contents: the numbers are all there is.
-        assert_eq!(partial["unreadCount"], 7);
+        // None of the contents: numbers may skip, so it is unknown, not
+        // counted from the numbers alone.
+        assert_eq!(partial["unreadCount"], Value::Null);
         queries::set_toc(
             "narou",
             "n2",

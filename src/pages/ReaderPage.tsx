@@ -356,18 +356,21 @@ export function ReaderPage(props: {
       endTransition();
       queuedGo = queued;
       range.set([target]);
-      requestAnimationFrame(() => {
-        flowScroll?.scrollTo({
-          y: atEnd
-            ? Math.max(
-                0,
-                headerHeightFor(target) + (blocks.get(target)?.height ?? 0) - room().height,
-              )
-            : headOffsetFor(target),
-          animated: false,
-        });
-        runQueuedGo(target);
-      });
+      // Measured once the episode alone has laid out, tail room and all.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          flowScroll?.scrollTo({
+            y: atEnd
+              ? Math.max(
+                  0,
+                  headerHeightFor(target) + (blocks.get(target)?.height ?? 0) - room().height,
+                )
+              : headOffsetFor(target),
+            animated: false,
+          });
+          runQueuedGo(target);
+        }),
+      );
     }, 5000);
     want(target);
     const after = neighbor(target, 1);
@@ -403,15 +406,22 @@ export function ReaderPage(props: {
       }, 700);
     };
     if (!atEnd) {
-      // Next: join it below and flow across the band to its head, clear of the top bar.
-      const targetY = Math.max(
-        0,
-        headerHeightFor(from) + (blocks.get(from)?.height ?? 0) - clearance(),
-      );
+      // Next: join it below and flow across the band to its head, clear of
+      // the top bar. Where its head stands is worked out once the joined
+      // column has laid out: joining takes the tail room off the episode
+      // above (only the last in the column keeps it, so the last line can
+      // always scroll clear of the bottom bar), and a height measured
+      // before that overshoots the head by the room taken off.
       range.set([from, target]);
       const flowOn = () => {
-        requestAnimationFrame(() => flowScroll?.scrollTo({ y: targetY, animated: true }));
-        settle(targetY, () => headOffsetFor(target));
+        requestAnimationFrame(() => {
+          const targetY = Math.max(
+            0,
+            headerHeightFor(from) + (blocks.get(from)?.height ?? 0) - clearance(),
+          );
+          flowScroll?.scrollTo({ y: targetY, animated: true });
+          settle(targetY, () => headOffsetFor(target));
+        });
       };
       // Flow once the next episode is laid out, or the scroll stops short of it.
       if (blocks.has(target)) flowOn();
@@ -426,7 +436,13 @@ export function ReaderPage(props: {
         // room out stops the flow that much above the episode's end.
         const endY = Math.max(0, headerHeightFor(target) + height - room().height);
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: endY, animated: true }));
-        settle(endY, () => endY);
+        // Landed on alone, the episode is the last in the column again
+        // and its tail room is back: the resting place is measured then,
+        // from the height it actually has, so the last line stands clear
+        // of the bottom bar instead of under it.
+        settle(endY, () =>
+          Math.max(0, headerHeightFor(target) + (blocks.get(target)?.height ?? 0) - room().height),
+        );
       };
       range.set([target, from]);
     }

@@ -22,16 +22,14 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   cast(case
     -- One rule, the same as unreadCount in catalog.ts: a short story is
     -- one; no total told is unknown (null), not zero; nothing of the
-    -- contents had falls back to the numbers; part of the contents had
-    -- cannot tell how many of the rest stand after the place read to,
-    -- so that too is unknown rather than counted up.
+    -- contents had, or only part of it, cannot tell how many of the
+    -- rest stand after the place read to (numbers may skip, so the
+    -- numbers alone can call a work finished that is not), so that is
+    -- unknown rather than counted up.
     when n.novel_type = 2 then
       case when h.last_episode_id is null or h.last_episode_id < 1 then 1 else 0 end
     when coalesce(n.general_all_no, 0) <= 0 then null
     when h.last_episode_id is null then n.general_all_no
-    when (select count(*) from episode_list_entries e
-           where e.source = n.source and e.work_id = n.work_id) = 0
-      then max(0, n.general_all_no - h.last_episode_id)
     when (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
       then null
@@ -61,16 +59,14 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   cast(case
     -- One rule, the same as unreadCount in catalog.ts: a short story is
     -- one; no total told is unknown (null), not zero; nothing of the
-    -- contents had falls back to the numbers; part of the contents had
-    -- cannot tell how many of the rest stand after the place read to,
-    -- so that too is unknown rather than counted up.
+    -- contents had, or only part of it, cannot tell how many of the
+    -- rest stand after the place read to (numbers may skip, so the
+    -- numbers alone can call a work finished that is not), so that is
+    -- unknown rather than counted up.
     when n.novel_type = 2 then
       case when h.last_episode_id is null or h.last_episode_id < 1 then 1 else 0 end
     when coalesce(n.general_all_no, 0) <= 0 then null
     when h.last_episode_id is null then n.general_all_no
-    when (select count(*) from episode_list_entries e
-           where e.source = n.source and e.work_id = n.work_id) = 0
-      then max(0, n.general_all_no - h.last_episode_id)
     when (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
       then null
@@ -103,16 +99,14 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   cast(case
     -- One rule, the same as unreadCount in catalog.ts: a short story is
     -- one; no total told is unknown (null), not zero; nothing of the
-    -- contents had falls back to the numbers; part of the contents had
-    -- cannot tell how many of the rest stand after the place read to,
-    -- so that too is unknown rather than counted up.
+    -- contents had, or only part of it, cannot tell how many of the
+    -- rest stand after the place read to (numbers may skip, so the
+    -- numbers alone can call a work finished that is not), so that is
+    -- unknown rather than counted up.
     when n.novel_type = 2 then
       case when h.last_episode_id is null or h.last_episode_id < 1 then 1 else 0 end
     when coalesce(n.general_all_no, 0) <= 0 then null
     when h.last_episode_id is null then n.general_all_no
-    when (select count(*) from episode_list_entries e
-           where e.source = n.source and e.work_id = n.work_id) = 0
-      then max(0, n.general_all_no - h.last_episode_id)
     when (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
       then null
@@ -141,16 +135,14 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   cast(case
     -- One rule, the same as unreadCount in catalog.ts: a short story is
     -- one; no total told is unknown (null), not zero; nothing of the
-    -- contents had falls back to the numbers; part of the contents had
-    -- cannot tell how many of the rest stand after the place read to,
-    -- so that too is unknown rather than counted up.
+    -- contents had, or only part of it, cannot tell how many of the
+    -- rest stand after the place read to (numbers may skip, so the
+    -- numbers alone can call a work finished that is not), so that is
+    -- unknown rather than counted up.
     when n.novel_type = 2 then
       case when h.last_episode_id is null or h.last_episode_id < 1 then 1 else 0 end
     when coalesce(n.general_all_no, 0) <= 0 then null
     when h.last_episode_id is null then n.general_all_no
-    when (select count(*) from episode_list_entries e
-           where e.source = n.source and e.work_id = n.work_id) = 0
-      then max(0, n.general_all_no - h.last_episode_id)
     when (select count(*) from episode_list_entries e
            where e.source = n.source and e.work_id = n.work_id) < n.general_all_no
       then null

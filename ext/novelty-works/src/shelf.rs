@@ -23,6 +23,7 @@ pub const NOT_FOUND: &str = "作品が見つかりませんでした";
 pub type Key = (Source, String);
 type Loading<T> = Shared<LocalBoxFuture<'static, Result<T, String>>>;
 type Texts = Recent<(Key, i32), Loading<Rc<Text>>>;
+type Parts = HashMap<(Key, i32), Loading<Vec<i32>>>;
 
 /// What the shelf needs of the app around it.
 pub struct Outside {
@@ -91,10 +92,15 @@ struct Inner {
     texts: RefCell<Texts>,
     rankings: RefCell<Recent<(RankingInput, i32), Rc<Listed>>>,
     /// Parts of tables of contents on their way: neighbors ask for the same one.
-    parts: RefCell<HashMap<(Key, i32), Loading<usize>>>,
-    /// Parts of tables of contents already had this run, whole: a part whose
-    /// entries are only some of a page is asked for again, one had whole is not.
-    parts_had: RefCell<HashSet<(Key, i32)>>,
+    parts: RefCell<Parts>,
+    /// Parts of tables of contents already had this run, with the episode
+    /// numbers they brought: a part whose entries are only some of a page
+    /// is asked for again, one had whole is not, and what a part brought
+    /// tells an empty page from the end of the contents.
+    parts_had: RefCell<HashMap<(Key, i32), Vec<i32>>>,
+    /// When each work was last refreshed whole, in milliseconds: saving
+    /// every episode need not ask again for a work just asked for.
+    refreshed: RefCell<HashMap<Key, i64>>,
     /// Works whose episodes are being saved, or were not all, each with the number of its run.
     saving: RefCell<Vec<(u32, Saving)>>,
     /// Counts what was written, to tell a read that something changed in the meantime.
@@ -113,6 +119,23 @@ fn unread(what: &str, e: &str) -> String {
 
 fn is_short(work: &Work) -> Option<bool> {
     work.novel.as_ref().map(|novel| novel.novel_type == Some(2))
+}
+
+/// The episode numbers a part of the contents brought, in order.
+fn brought_indexes(entries: &[Value]) -> Vec<i32> {
+    entries
+        .iter()
+        .filter_map(|entry| entry["index"].as_i64())
+        .filter_map(|index| i32::try_from(index).ok())
+        .collect()
+}
+
+/// The end of the contents could not be told from a page the site
+/// would not give: how many episodes stand, and that it is unconfirmed.
+fn unconfirmed(had: usize) -> String {
+    format!(
+        "目次をすべて読み込めませんでした（{had}話取得・完了未確認）。時間をおいてもう一度お試しください"
+    )
 }
 
 fn meta_of(work: &Work, episode: i32) -> Option<&EpisodeMeta> {
@@ -167,6 +190,11 @@ fn next_part(
 /// online once it is this old, so a revision there is not missed for good.
 const RECHECK_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 
+/// A work refreshed this recently is not asked for again before saving
+/// every episode: the total it told is still the site's word, and asking
+/// again only spends the site's patience.
+const REFRESH_FRESH_MS: i64 = 5 * 60 * 1000;
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -197,6 +225,7 @@ impl Shelf {
             rankings: RefCell::new(Recent::new(100)),
             parts: RefCell::default(),
             parts_had: RefCell::default(),
+            refreshed: RefCell::default(),
             saving: RefCell::default(),
             writes: Cell::new(0),
             epoch: Cell::new(0),
@@ -257,6 +286,7 @@ impl Shelf {
         self.0.saving.borrow_mut().clear();
         self.0.parts.borrow_mut().clear();
         self.0.parts_had.borrow_mut().clear();
+        self.0.refreshed.borrow_mut().clear();
         self.0.works.borrow_mut().forget(|_| true);
         self.0.listed.borrow_mut().forget(|_| true);
         self.0.rankings.borrow_mut().forget(|_| true);
@@ -426,7 +456,11 @@ impl Shelf {
                     return Ok(());
                 }
                 queries::upsert_novel(&novel.to_string()).await?;
-                self.0.parts_had.borrow_mut().insert((key.clone(), 1));
+                self.0
+                    .parts_had
+                    .borrow_mut()
+                    .insert((key.clone(), 1), brought_indexes(&contents));
+                self.0.refreshed.borrow_mut().insert(key.clone(), now_ms());
                 self.remember(vec![novel]);
                 self.changed(key);
                 self.write_contents(key, contents, epoch).await
@@ -434,10 +468,26 @@ impl Shelf {
         }
     }
 
+    /// The parts of a work's contents already had this run.
+    fn had_parts(&self, key: &Key) -> HashSet<i32> {
+        self.0
+            .parts_had
+            .borrow()
+            .keys()
+            .filter(|(other, _)| other == key)
+            .map(|(_, part)| *part)
+            .collect()
+    }
+
+    /// What a part already had brought, if it was had this run.
+    fn part_brought(&self, key: &Key, part: i32) -> Option<Vec<i32>> {
+        self.0.parts_had.borrow().get(&(key.clone(), part)).cloned()
+    }
+
     /// The part of the contents an episode is in, asked for once however many wait for it.
-    /// How many entries the part brought: a full part of a hundred may not
+    /// The episode numbers the part brought: a full part of a hundred may not
     /// be the last, and only asking the next one tells.
-    async fn part(&self, key: &Key, part: i32) -> Result<usize, String> {
+    async fn part(&self, key: &Key, part: i32) -> Result<Vec<i32>, String> {
         let id = (key.clone(), part);
         let coming = self.0.parts.borrow().get(&id).cloned();
         let coming = coming.unwrap_or_else(|| {
@@ -455,7 +505,7 @@ impl Shelf {
                     }
                     Source::Hameln => return Err(sites::ENDED.to_owned()),
                 };
-                let brought = found.len();
+                let brought = brought_indexes(&found);
                 this.write_contents(&key, found, epoch).await?;
                 Ok(brought)
             };
@@ -465,8 +515,8 @@ impl Shelf {
         });
         let result = coming.await;
         self.0.parts.borrow_mut().remove(&id);
-        if result.is_ok() {
-            self.0.parts_had.borrow_mut().insert(id);
+        if let Ok(brought) = &result {
+            self.0.parts_had.borrow_mut().insert(id, brought.clone());
         }
         result
     }
@@ -482,14 +532,7 @@ impl Shelf {
             .as_ref()
             .and_then(|novel| novel.general_all_no)
             .unwrap_or_else(|| i32::try_from(work.episodes.len()).unwrap_or(0) + 100);
-        let had: HashSet<i32> = self
-            .0
-            .parts_had
-            .borrow()
-            .iter()
-            .filter(|(other, _)| other == key)
-            .map(|(_, part)| *part)
-            .collect();
+        let had = self.had_parts(key);
         match next_part(key.0, &work.episodes, &had, total) {
             Some(part) => self.part(key, part).await.map(|_| ()),
             None => Ok(()),
@@ -514,14 +557,7 @@ impl Shelf {
                 .as_ref()
                 .and_then(|novel| novel.general_all_no)
                 .unwrap_or_else(|| i32::try_from(work.episodes.len()).unwrap_or(0) + 100);
-            let had: HashSet<i32> = self
-                .0
-                .parts_had
-                .borrow()
-                .iter()
-                .filter(|(other, _)| other == key)
-                .map(|(_, part)| *part)
-                .collect();
+            let had = self.had_parts(key);
             // Past the part the episode stands in, nothing more tells of it.
             let Some(part) = next_part(key.0, &work.episodes, &had, total)
                 .filter(|part| *part <= part_of(key.0, up_to.max(1)))
@@ -575,20 +611,91 @@ impl Shelf {
         Ok(())
     }
 
+    /// Whether the part after `part` is shown to bring nothing, twice
+    /// over: one empty answer may be a page the site would not give. A
+    /// part bringing the same episodes as `brought` is the site
+    /// repeating itself, which tells nothing about the end.
+    async fn next_absent(
+        &self,
+        key: &Key,
+        part: i32,
+        brought: &[i32],
+        had: usize,
+    ) -> Result<bool, String> {
+        let next = match self.part_brought(key, part + 1) {
+            Some(next) => next,
+            None => self.part(key, part + 1).await?,
+        };
+        if next.is_empty() {
+            return Ok(self.part(key, part + 1).await?.is_empty());
+        }
+        if next == brought {
+            return Err(unconfirmed(had));
+        }
+        Ok(false)
+    }
+
+    /// One part of the contents with no total told, at `scan_part`: true
+    /// once the end is shown, by the next part bringing nothing.
+    async fn scan_step(
+        &self,
+        key: &Key,
+        work: &Work,
+        scan_part: &mut i32,
+        prev_brought: &mut Option<Vec<i32>>,
+        empty_retried: &mut HashSet<i32>,
+    ) -> Result<bool, String> {
+        let part = *scan_part;
+        let brought = match self.part_brought(key, part) {
+            Some(brought) => brought,
+            None => self.part(key, part).await?,
+        };
+        if !brought.is_empty() && prev_brought.as_ref() == Some(&brought) {
+            return Err(unconfirmed(episode_indexes(&work.episodes).len()));
+        }
+        if brought.len() >= 100 {
+            *prev_brought = Some(brought);
+            *scan_part = part + 1;
+            return Ok(false);
+        }
+        if !brought.is_empty() {
+            // Fewer than a full part is the end only once the next
+            // part is shown to bring nothing.
+            let had = episode_indexes(&work.episodes).len();
+            if self.next_absent(key, part, &brought, had).await? {
+                return Ok(true);
+            }
+            *prev_brought = Some(brought);
+            *scan_part = part + 1;
+            return Ok(false);
+        }
+        // An empty part: asked for once more, then the part after it is
+        // checked. Episodes after it mean it was a page not given.
+        if empty_retried.insert(part) && !self.part(key, part).await?.is_empty() {
+            return Ok(false);
+        }
+        let had = episode_indexes(&work.episodes).len();
+        if !self.next_absent(key, part, &brought, had).await? {
+            return Err(unconfirmed(had));
+        }
+        Ok(true)
+    }
+
     /// Every entry of a work's contents, however its episodes are numbered.
     ///
     /// `total` is what the work was last told to have, and may be stale or
     /// not told at all, so it is not the whole of the judgement: a part
     /// that brought a full hundred entries is followed by asking the next
-    /// part, and the contents are whole only once a part brings fewer, or
-    /// none. With no total told, parts are asked for in order until one
-    /// brings fewer than a hundred. The other sites give the whole of it
-    /// at once, so one part is the end there.
+    /// part. With no total told, fewer than a hundred is not taken for
+    /// the end by itself: the next part is asked for and must bring
+    /// nothing (twice) before the contents are whole, an empty part is
+    /// asked for again and the part after it checked, and a part that
+    /// brings the same episodes as the one before it is the site
+    /// repeating itself, not an end that can be trusted. The other sites
+    /// give the whole of it at once, so one part is the end there.
     async fn all_contents(&self, key: &Key, total: Option<i32>) -> Result<Vec<i32>, String> {
-        // From the first part not yet had whole, not from the first part: a
-        // work whose first page stands saved is not done at a hundred when
-        // it has a hundred and one. A part that adds nothing is had, and the
-        // next unhad one is asked for while any remains.
+        // From the first part not yet had whole: a work whose first page
+        // stands saved is not done at a hundred when it has a hundred and one.
         let syosetu = matches!(
             key.0,
             Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight
@@ -596,19 +703,13 @@ impl Shelf {
         let mut total = total.filter(|total| *total > 0);
         let mut retried = false;
         let mut empty_retried: HashSet<i32> = HashSet::new();
-        // The last part has been asked for and brought fewer than a full
-        // hundred, or none: there is no part after it.
         let mut end_had = false;
+        // With no total told: the part being looked at, and the one before it.
+        let mut scan_part = 1;
+        let mut prev_brought: Option<Vec<i32>> = None;
         loop {
             let work = self.work(key).await?;
-            let had: HashSet<i32> = self
-                .0
-                .parts_had
-                .borrow()
-                .iter()
-                .filter(|(other, _)| other == key)
-                .map(|(_, part)| *part)
-                .collect();
+            let had = self.had_parts(key);
             if let Some(told) = total {
                 if work.episodes.len() < usize::try_from(told).unwrap_or(usize::MAX) {
                     let Some(part) = next_part(key.0, &work.episodes, &had, told) else {
@@ -648,19 +749,18 @@ impl Shelf {
                     break;
                 }
                 let brought = self.part(key, last + 1).await?;
-                if brought == 0 {
+                if brought.is_empty() {
                     end_had = true;
                 } else {
                     // More than was told: from here the end is found by
                     // asking, not by the stale total.
                     total = None;
-                    end_had = brought < 100;
+                    scan_part = last + 1;
+                    prev_brought = None;
                 }
                 continue;
             }
-            // No total told: parts in order until one brings fewer than a
-            // full hundred. A part already had this run whose entries stand
-            // fewer than a hundred is that end, with nothing more to ask.
+            // No total told.
             if !syosetu {
                 if work.episodes.is_empty() && !had.contains(&1) {
                     self.part(key, 1).await?;
@@ -668,24 +768,18 @@ impl Shelf {
                 }
                 break;
             }
-            if end_had {
+            if self
+                .scan_step(
+                    key,
+                    &work,
+                    &mut scan_part,
+                    &mut prev_brought,
+                    &mut empty_retried,
+                )
+                .await?
+            {
                 break;
             }
-            let furthest = i32::try_from(had.len()).unwrap_or(i32::MAX - 1) + 1;
-            let part = (1..=furthest).find(|part| !had.contains(part)).unwrap_or(1);
-            if part > 1 {
-                let before = part - 1;
-                let in_before = work
-                    .episodes
-                    .iter()
-                    .filter(|meta| part_of(key.0, meta.index) == before)
-                    .count();
-                if in_before < 100 && !work.episodes.is_empty() {
-                    break;
-                }
-            }
-            let brought = self.part(key, part).await?;
-            end_had = brought < 100;
         }
         let indexes = episode_indexes(&self.work(key).await?.episodes);
         // Saving every episode means every one: short of the total is a
@@ -961,7 +1055,7 @@ impl Shelf {
         let error = match &ended {
             Ok(0) => None,
             Ok(failures) => Some(format!("{failures}話を保存できませんでした")),
-            Err(_) => Some("保存できませんでした".to_owned()),
+            Err(e) => Some(e.clone()),
         };
         if error.is_some() {
             self.saves(run, |it| it.error = error);
@@ -978,13 +1072,26 @@ impl Shelf {
     /// How many the site did not give.
     async fn save_each(&self, key: &Key, run: u32, tell: &impl Fn()) -> Result<i32, String> {
         let epoch = self.epoch();
-        // The work itself first, always: a total told long ago, or never
-        // told, would end the save short of the episodes there are now
-        // and call it done. What the site says now is what is saved.
-        self.refresh(key).await?;
-        let total = self
-            .work(key)
-            .await?
+        // The work itself first: a total told long ago, or never told,
+        // would end the save short of the episodes there are now and call
+        // it done. A work refreshed just now has already told its total,
+        // so it is not asked for again. And when the site does not answer
+        // but the whole contents already stand known, what stands is
+        // saved anyway, with what could not be had counted as failures,
+        // rather than nothing being saved at all.
+        let fresh = self
+            .0
+            .refreshed
+            .borrow()
+            .get(key)
+            .is_some_and(|at| now_ms().saturating_sub(*at) < REFRESH_FRESH_MS);
+        let refresh_error = if fresh {
+            None
+        } else {
+            self.refresh(key).await.err()
+        };
+        let work = self.work(key).await?;
+        let total = work
             .novel
             .as_ref()
             .and_then(|novel| novel.general_all_no)
@@ -993,12 +1100,34 @@ impl Shelf {
             self.saves(run, |it| it.total = total);
             tell();
         }
+        if refresh_error.is_some() {
+            let whole = is_short(&work) == Some(true)
+                || total.is_some_and(|told| {
+                    work.episodes.len() >= usize::try_from(told).unwrap_or(usize::MAX)
+                });
+            if !whole {
+                return Err(format!(
+                    "目次をすべて読み込めませんでした（{}話取得・完了未確認）。時間をおいてもう一度お試しください",
+                    episode_indexes(&work.episodes).len()
+                ));
+            }
+        }
         // The entries of the contents themselves, gaps in their numbers and
         // all: 1..=total would ask for episodes that are not there and miss
         // the ones after a gap.
         let episodes = self.all_contents(key, total).await?;
         let episodes = if episodes.is_empty() {
-            vec![1]
+            // A short story stands alone and may have no contents to list.
+            // A serial with none listed is a page not given, not a first
+            // episode to save in its place and call the work done.
+            if is_short(&work) == Some(true) {
+                vec![1]
+            } else {
+                return Err(
+                    "目次をすべて読み込めませんでした（0話取得・完了未確認）。時間をおいてもう一度お試しください"
+                        .to_owned(),
+                );
+            }
         } else {
             episodes
         };

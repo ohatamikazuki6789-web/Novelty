@@ -154,8 +154,11 @@ export const unreadCount = (
   indexes?: readonly number[],
 ): number | null => {
   // One rule, the same as the unread_count in queries.rs. Null is
-  // "not known": no total told, or only part of the contents at hand,
-  // where the rest cannot be told to stand after the place read to.
+  // "not known": no total told, or none or only part of the contents at
+  // hand, where the rest cannot be told to stand after the place read
+  // to. The numbers alone cannot tell it either: numbers may skip, so
+  // total minus the place read to can be nothing while episodes stand
+  // unread after it.
   if (novel.novelType === 2)
     return lastEpisodeId === null || lastEpisodeId === undefined || lastEpisodeId < 1 ? 1 : 0;
   const total = novel.generalAllNo ?? 0;
@@ -163,16 +166,15 @@ export const unreadCount = (
   if (lastEpisodeId === null || lastEpisodeId === undefined) return total;
   if (indexes !== undefined) {
     const known = new Set(indexes);
-    if (known.size === 0) return Math.max(0, total - lastEpisodeId);
     if (known.size < total) return null;
     return [...known].filter((index) => index > lastEpisodeId).length;
   }
   // The database's word stands, null and all: null there is "not known",
   // and turning it into a number here would tell a count nobody knows.
   if (novel.unreadCount !== undefined) return novel.unreadCount;
-  // The database told nothing (a work only seen in a list): the numbers
-  // are all there is, as when none of the contents stands saved.
-  return Math.max(0, total - lastEpisodeId);
+  // The database told nothing (a work only seen in a list): with a place
+  // read to and no contents at hand, it is not known.
+  return null;
 };
 
 /** Many writers number their episodes themselves. */

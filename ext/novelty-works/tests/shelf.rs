@@ -32,6 +32,7 @@ fn toc(first: i32, last: i32) -> String {
 struct Site {
     asked: Rc<RefCell<Vec<String>>>,
     down: Rc<RefCell<bool>>,
+    kind: Rc<RefCell<&'static str>>,
     later: Rc<RefCell<Vec<LocalBoxFuture<'static, ()>>>>,
 }
 
@@ -42,12 +43,13 @@ impl Site {
             fetch: Box::new(move |address| {
                 site.asked.borrow_mut().push(address.clone());
                 let down = *site.down.borrow();
+                let kind = *site.kind.borrow();
                 async move {
                     tokio::task::yield_now().await; // As far away as anything here is.
                     if down {
                         return Err("HTTP 503".to_owned());
                     }
-                    Ok(answer(&address))
+                    Ok(answer(&address, kind))
                 }
                 .boxed_local()
             }),
@@ -74,15 +76,47 @@ impl Site {
     }
 }
 
-fn answer(address: &str) -> String {
+/// A contents address: the work's own, or one of its pages. An episode
+/// address ends in its number instead.
+fn is_toc(address: &str) -> bool {
+    if address.contains("?p=") {
+        return true;
+    }
+    let mut parts = address.trim_end_matches('/').rsplit('/');
+    matches!(parts.next(), Some(last) if last.starts_with('n') && last[1..].chars().all(|c| c.is_ascii_digit()))
+}
+
+fn answer(address: &str, kind: &str) -> String {
     if address.contains("novelapi") {
+        // No total told, for the works whose end must be found by asking.
+        if !kind.is_empty() && kind != "normal" {
+            return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","novel_type":1}]"#
+                .to_owned();
+        }
         return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","general_all_no":150}]"#
             .to_owned();
+    }
+    let page = address
+        .split("?p=")
+        .nth(1)
+        .and_then(|rest| rest.parse::<i32>().ok())
+        .unwrap_or(1);
+    match (kind, page) {
+        // An empty page with episodes after it; fifty episodes and no
+        // total told, where the next page brings nothing.
+        ("empty-middle", 3) => return toc(101, 150),
+        ("short", 1) => return toc(1, 50),
+        ("empty-middle", 2 | 4..) | ("short", 2..) => return String::new(),
+        // A serial whose contents list nothing at all.
+        ("empty", _) if is_toc(address) => {
+            return String::new();
+        }
+        _ => {}
     }
     if address.contains("?p=2") {
         return toc(101, 150);
     }
-    if address.ends_with("/n1/") || address.contains("?p=") {
+    if is_toc(address) {
         return toc(1, 100);
     }
     r#"<div class="p-novel__text"><p>本文<ruby>漢字<rt>かんじ</rt></ruby></p></div>"#.to_owned()
@@ -193,11 +227,50 @@ async fn a_work_is_asked_for_once_and_kept() {
     );
     assert!(shelf.saving().is_empty());
 
-    // One that fails stays, with why, until it is tried again. Saving
-    // every episode asks the work itself first, so a site that does not
-    // answer fails the run before it saves short and calls it done.
+    // One that fails stays, with why, until it is tried again. The work
+    // was refreshed just now, so saving every episode does not ask for
+    // it again; with the site down, what already stands saved is kept
+    // and the rest are counted as failures, not a quiet success.
     *site.down.borrow_mut() = true;
-    assert!(shelf.save_all(&key, || ()).await.is_err());
+    site.asked();
+    assert!(shelf.save_all(&key, || ()).await.unwrap());
+    let asked = site.asked();
+    assert!(
+        !asked.iter().any(|end| end == "list" || end.is_empty()),
+        "asked again for the work itself: {asked:?}"
+    );
     let error = shelf.saving()[0].error.clone().unwrap();
-    assert!(error.contains("保存できませんでした"), "{error}");
+    assert!(error.contains("話を保存できませんでした"), "{error}");
+    *site.down.borrow_mut() = false;
+
+    unknown_totals(&site, &shelf).await;
+}
+
+/// Saving every episode when no total was told: the end is shown by
+/// the next page bringing nothing, never taken from a short page.
+async fn unknown_totals(site: &Site, shelf: &Shelf) {
+    // No total told and an empty page with episodes after it: not the
+    // end, and not saved short and called done.
+    *site.kind.borrow_mut() = "empty-middle";
+    let key = (Source::Narou, "n2".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    let failed = shelf.save_all(&key, || ()).await.unwrap_err();
+    assert!(failed.contains("100話取得・完了未確認"), "{failed}");
+
+    // No total told and fifty episodes: the next page bringing nothing
+    // (twice) is the end, and all fifty are saved.
+    *site.kind.borrow_mut() = "short";
+    let key = (Source::Narou, "n3".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    assert!(shelf.save_all(&key, || ()).await.unwrap());
+    assert!(shelf.saving().iter().all(|it| it.work_id != "n3"));
+    assert!(shelf.text(&key, 50, true).await.is_ok());
+
+    // A serial whose contents list nothing is not a first episode
+    // saved in their place.
+    *site.kind.borrow_mut() = "empty";
+    let key = (Source::Narou, "n4".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    let failed = shelf.save_all(&key, || ()).await.unwrap_err();
+    assert!(failed.contains("0話取得・完了未確認"), "{failed}");
 }
