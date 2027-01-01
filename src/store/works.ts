@@ -13,7 +13,9 @@ import {
   type Saved,
   type Saving,
   type AuthorBlog,
+  type AuthorBlogList,
   type AuthorBlogPost,
+  type AuthorBookmarks,
   type Stats,
 } from "novelty-works";
 import type { Listed, Novel, RankingInput, SearchInput, Work } from "../data";
@@ -161,11 +163,12 @@ export const search = (query: SearchInput, page: number): Promise<Listed> =>
   Works.search(query, page);
 export const searchLibrary = (word: string): Promise<Novel[]> => Works.searchLibrary(word);
 export const worksBy = (userId: number): Promise<Novel[]> => Works.author(userId);
-export const blogBy = (userId: number): Promise<AuthorBlog[]> => Works.authorBlog(userId);
+export const blogBy = (userId: number): Promise<AuthorBlogList> => Works.authorBlog(userId);
 export const blogPostBy = (userId: number, key: string): Promise<AuthorBlogPost> =>
   Works.authorBlogPost(userId, key);
-export const bookmarksBy = (userId: number): Promise<Novel[]> => Works.authorBookmarks(userId);
-export type { AuthorBlog, AuthorBlogPost };
+export const bookmarksBy = (userId: number): Promise<AuthorBookmarks> =>
+  Works.authorBookmarks(userId);
+export type { AuthorBlog, AuthorBlogList, AuthorBlogPost, AuthorBookmarks };
 export const stats = (): Promise<Stats> => Works.stats();
 
 function backupName(): string {

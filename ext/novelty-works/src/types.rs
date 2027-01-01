@@ -250,6 +250,23 @@ pub struct AuthorBlog {
     pub excerpt: Option<String>,
 }
 
+/// A writer's activity reports, and whether more stand past what was read.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AuthorBlogList {
+    pub entries: Vec<AuthorBlog>,
+    pub truncated: bool,
+}
+
+/// A writer's bookmarks, and whether more stand past what was read.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, JsObject)]
+#[allow(clippy::derive_partial_eq_without_eq)] // A Novel is not Eq.
+#[serde(rename_all = "camelCase", default)]
+pub struct AuthorBookmarks {
+    pub novels: Vec<Novel>,
+    pub truncated: bool,
+}
+
 /// The whole of one activity report entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]

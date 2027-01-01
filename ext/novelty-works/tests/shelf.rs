@@ -33,6 +33,7 @@ struct Site {
     asked: Rc<RefCell<Vec<String>>>,
     down: Rc<RefCell<bool>>,
     kind: Rc<RefCell<&'static str>>,
+    page_two_asks: Rc<RefCell<i32>>,
     later: Rc<RefCell<Vec<LocalBoxFuture<'static, ()>>>>,
 }
 
@@ -44,12 +45,19 @@ impl Site {
                 site.asked.borrow_mut().push(address.clone());
                 let down = *site.down.borrow();
                 let kind = *site.kind.borrow();
+                let page_two_asks = if address.contains("?p=2") {
+                    let mut asks = site.page_two_asks.borrow_mut();
+                    *asks += 1;
+                    *asks
+                } else {
+                    0
+                };
                 async move {
                     tokio::task::yield_now().await; // As far away as anything here is.
                     if down {
                         return Err("HTTP 503".to_owned());
                     }
-                    Ok(answer(&address, kind))
+                    Ok(answer(&address, kind, page_two_asks))
                 }
                 .boxed_local()
             }),
@@ -86,9 +94,13 @@ fn is_toc(address: &str) -> bool {
     matches!(parts.next(), Some(last) if last.starts_with('n') && last[1..].chars().all(|c| c.is_ascii_digit()))
 }
 
-fn answer(address: &str, kind: &str) -> String {
+fn answer(address: &str, kind: &str, page_two_asks: i32) -> String {
     if address.contains("novelapi") {
         // No total told, for the works whose end must be found by asking.
+        if kind == "stale-total" {
+            return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","general_all_no":100}]"#
+                .to_owned();
+        }
         if !kind.is_empty() && kind != "normal" {
             return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","novel_type":1}]"#
                 .to_owned();
@@ -101,6 +113,9 @@ fn answer(address: &str, kind: &str) -> String {
         .nth(1)
         .and_then(|rest| rest.parse::<i32>().ok())
         .unwrap_or(1);
+    if kind == "stale-total" && (page >= 3 || (page == 2 && page_two_asks <= 1)) {
+        return String::new();
+    }
     match (kind, page) {
         // An empty page with episodes after it; fifty episodes and no
         // total told, where the next page brings nothing.
@@ -273,4 +288,14 @@ async fn unknown_totals(site: &Site, shelf: &Shelf) {
     shelf.refresh(&key).await.unwrap();
     let failed = shelf.save_all(&key, || ()).await.unwrap_err();
     assert!(failed.contains("0話取得・完了未確認"), "{failed}");
+
+    // A told total of a hundred, a first page that fills it, and a
+    // second page that comes back empty once before bringing the rest:
+    // one empty answer is not the end, and all hundred and fifty save.
+    *site.kind.borrow_mut() = "stale-total";
+    *site.page_two_asks.borrow_mut() = 0;
+    let key = (Source::Narou, "n5".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    assert!(shelf.save_all(&key, || ()).await.unwrap());
+    assert!(shelf.text(&key, 150, true).await.is_ok());
 }

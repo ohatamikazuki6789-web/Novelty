@@ -263,8 +263,45 @@ fn dates_in(text: &str) -> Vec<(usize, String)> {
     out
 }
 
+/// The page with whole blocks taken out, contents and all: what a
+/// script or a style says is not words on the page.
+fn without_blocks(html: &str, tags: &[&str]) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut pos = 0;
+    while pos < html.len() {
+        let mut nearest: Option<(usize, &str)> = None;
+        for tag in tags {
+            let open = format!("<{tag}");
+            let mut from = pos;
+            while let Some(rel) = lower[from..].find(&open) {
+                let at = from + rel;
+                let after = lower[at + open.len()..].chars().next();
+                if after.is_some_and(|c| c == '>' || c.is_whitespace() || c == '/') {
+                    if nearest.is_none_or(|(had, _)| at < had) {
+                        nearest = Some((at, tag));
+                    }
+                    break;
+                }
+                from = at + open.len();
+            }
+        }
+        let Some((at, tag)) = nearest else {
+            out.push_str(&html[pos..]);
+            break;
+        };
+        out.push_str(&html[pos..at]);
+        let close = format!("</{tag}>");
+        pos = lower[at..]
+            .find(&close)
+            .map_or(html.len(), |rel| at + rel + close.len());
+    }
+    out
+}
+
 fn plain(html: &str) -> String {
-    let broken = html
+    let cleaned = without_blocks(html, &["script", "style", "noscript", "head"]);
+    let broken = cleaned
         .replace("<br>", "\n")
         .replace("<br/>", "\n")
         .replace("<br />", "\n")
@@ -344,10 +381,20 @@ pub fn narou_parse_blog_list(html: &str) -> Vec<crate::types::AuthorBlog> {
     out
 }
 
-/// One activity report entry whole: its title, date and body as plain text.
+/// One activity report entry whole: its title, date and body.
+///
+/// The body is what stands in the article, from its heading to where
+/// the page furniture starts again; a date that cannot be read does
+/// not leave the body empty.
 #[must_use]
 pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
-    let heading = find_between(html, "<h1", "</h1>")
+    let cleaned = without_blocks(
+        html,
+        &[
+            "script", "style", "noscript", "head", "header", "footer", "nav", "aside",
+        ],
+    );
+    let heading = find_between(&cleaned, "<h1", "</h1>")
         .and_then(|raw| raw.split_once('>').map(|(_, text)| text.to_owned()))
         .map(|raw| plain(&raw).trim().to_owned())
         .filter(|title| !title.is_empty());
@@ -363,29 +410,40 @@ pub fn narou_parse_blog_post(html: &str) -> crate::types::AuthorBlogPost {
             })
         })
         .unwrap_or_default();
-    let text = tidy(&plain(html));
+    // From the heading on, when there is one: what stands before it is
+    // the page around the entry, not the entry.
+    let article = cleaned
+        .to_ascii_lowercase()
+        .find("<h1")
+        .map_or_else(|| &cleaned[..], |at| &cleaned[at..]);
+    let text = tidy(&plain(article));
     let dates = dates_in(&text);
-    let (date, body) = match dates.first() {
-        Some((at, date)) => {
-            let after = &text[at + date.len()..];
-            let mut end = after.len();
-            for mark in [
-                "最新の活動報告",
-                "コメントを書く",
-                "小説家になろう 小説を読もう",
-            ] {
-                if let Some(found) = after.find(mark) {
-                    end = end.min(found);
-                }
-            }
-            let mut body = after[..end].trim().to_owned();
-            if body.starts_with(&title) {
-                body = body[title.len()..].trim_start().to_owned();
-            }
-            (date.clone(), body)
-        }
-        None => (String::new(), String::new()),
+    let (date, rest) = match dates.first() {
+        Some((at, date)) => (date.clone(), &text[at + date.len()..]),
+        None => (String::new(), &text[..]),
     };
+    let mut end = rest.len();
+    for mark in [
+        "最新の活動報告",
+        "コメントを書く",
+        "小説家になろう 小説を読もう",
+    ] {
+        if let Some(found) = rest.find(mark) {
+            end = end.min(found);
+        }
+    }
+    let mut body = rest[..end].trim().to_owned();
+    if !title.is_empty() && body.starts_with(&title) {
+        body = body[title.len()..].trim_start().to_owned();
+    }
+    // The heading and the date may stand either way round; what is
+    // left of them at the head is not body either.
+    if !date.is_empty() && body.starts_with(&date) {
+        body = body[date.len()..].trim_start().to_owned();
+    }
+    if !title.is_empty() && body.starts_with(&title) {
+        body = body[title.len()..].trim_start().to_owned();
+    }
     crate::types::AuthorBlogPost { title, date, body }
 }
 
@@ -430,6 +488,42 @@ mod blog_tests {
                 .excerpt
                 .as_deref()
                 .is_some_and(|e| e.contains("本文の出だし"))
+        );
+    }
+
+    #[test]
+    fn a_blog_post_is_the_article_not_the_page() {
+        let html = "<html><head><title>題｜活動報告</title><style>.x</style></head>\
+                    <body><header>小説家になろう メニュー</header>\
+                    <script>var tracking = 1;</script>\
+                    <article><h1>題</h1><p>2026年01月02日</p><p>本文です。</p>\
+                    <script>alert('x')</script><style>p</style></article>\
+                    <aside>最新の活動報告 別の題</aside>\
+                    <footer>小説家になろう 小説を読もう</footer></body></html>";
+        let post = narou_parse_blog_post(html);
+        assert_eq!(post.title, "題");
+        assert_eq!(post.date, "2026年01月02日");
+        assert_eq!(post.body, "本文です。");
+    }
+
+    #[test]
+    fn a_blog_post_without_a_date_still_has_its_body() {
+        let html = "<body><script>var x = 1;</script><h1>題</h1><p>日付のない本文。</p></body>";
+        let post = narou_parse_blog_post(html);
+        assert_eq!(post.date, "");
+        assert_eq!(post.body, "日付のない本文。");
+    }
+
+    #[test]
+    fn a_blog_list_excerpt_holds_no_script_or_style() {
+        let html = "<div>2026年01月02日 <a href=\"https://mypage.syosetu.com/mypageblog/view/userid/1/blogkey/abc/\">題</a>\
+                    <script>var tracking = 1;</script><style>.x</style><p>本文の出だし</p></div>";
+        let list = narou_parse_blog_list(html);
+        let excerpt = list[0].excerpt.as_deref().unwrap_or_default();
+        assert!(excerpt.contains("本文の出だし"), "{excerpt}");
+        assert!(
+            !excerpt.contains("tracking") && !excerpt.contains(".x"),
+            "{excerpt}"
         );
     }
 

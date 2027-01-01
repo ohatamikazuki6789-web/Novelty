@@ -135,7 +135,9 @@ export function DetailPage(props: {
 
   const refresh = computed(async () => {
     const work = { source: props.source, workId: props.workId };
-    if (untracked(offline)) return null;
+    // A site no longer offered is shown from what is saved; asking
+    // again would only fail beside the notice that already says so.
+    if (props.source === "hameln" || untracked(offline)) return null;
     try {
       await refreshWork(work);
       return null;
@@ -347,7 +349,7 @@ export function DetailPage(props: {
         {isPrivate ? (
           <Notice text="この作品は非公開になったか、削除されています。保存済みの情報を表示しています。" />
         ) : null}
-        {refreshError() ? (
+        {refreshError() && !ended ? (
           <Notice
             text={
               novel() !== null
@@ -366,7 +368,7 @@ export function DetailPage(props: {
     if (!n) return null;
     return (
       <View style={styles.group}>
-        {n.userId !== null && n.userId !== undefined ? (
+        {n.source === "narou" && n.userId !== null && n.userId !== undefined ? (
           <View style={styles.start}>
             <Button
               label={n.writer ?? "作者"}

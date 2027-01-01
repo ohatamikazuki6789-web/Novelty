@@ -33,7 +33,8 @@ impl Default for Held {
                         Ok(response.text())
                     } else {
                         // Say why, so a screenshot of the error tells what happened:
-                        // a Cloudflare check is not a plain HTTP refusal.
+                        // a Cloudflare check is not a plain HTTP refusal,
+                        // whichever site stands behind one.
                         let status = response.status();
                         let body = response.text();
                         if body.contains("Just a moment")
@@ -375,7 +376,7 @@ impl Works {
     /// A Narou writer's activity reports.
     /// # Errors
     /// When the site does not answer, or they are private.
-    pub async fn author_blog(user_id: i64) -> Result<Vec<crate::types::AuthorBlog>, String> {
+    pub async fn author_blog(user_id: i64) -> Result<crate::types::AuthorBlogList, String> {
         at_hand().author_blog(user_id).await
     }
 
@@ -392,7 +393,7 @@ impl Works {
     /// The works a Narou writer has bookmarked.
     /// # Errors
     /// When the site does not answer, or the list is private.
-    pub async fn author_bookmarks(user_id: i64) -> Result<Vec<Novel>, String> {
+    pub async fn author_bookmarks(user_id: i64) -> Result<crate::types::AuthorBookmarks, String> {
         at_hand().author_bookmarks(user_id).await
     }
 

@@ -749,6 +749,14 @@ impl Shelf {
                     break;
                 }
                 let brought = self.part(key, last + 1).await?;
+                // One empty answer may be a page the site would not give,
+                // as with no total told: the end stands only once the
+                // next part brings nothing twice over.
+                let brought = if brought.is_empty() {
+                    self.part(key, last + 1).await?
+                } else {
+                    brought
+                };
                 if brought.is_empty() {
                     end_had = true;
                 } else {
@@ -1333,9 +1341,13 @@ impl Shelf {
     ///
     /// # Errors
     /// When the site does not answer, or the reports are private.
-    pub async fn author_blog(&self, user_id: i64) -> Result<Vec<crate::types::AuthorBlog>, String> {
+    pub async fn author_blog(&self, user_id: i64) -> Result<crate::types::AuthorBlogList, String> {
+        // Read until a page brings nothing new; the cap only stops a
+        // page that never ends, and then it is told, not cut quietly.
+        const LAST_PAGE: i32 = 50;
         let mut all: Vec<crate::types::AuthorBlog> = Vec::new();
-        for page in 1..=5 {
+        let mut truncated = false;
+        for page in 1..=LAST_PAGE {
             let address = format!(
                 "https://mypage.syosetu.com/mypageblog/list/userid/{user_id}/{}",
                 if page > 1 {
@@ -1360,8 +1372,12 @@ impl Shelf {
                 break;
             }
             all.extend(fresh);
+            truncated = page == LAST_PAGE;
         }
-        Ok(all)
+        Ok(crate::types::AuthorBlogList {
+            entries: all,
+            truncated,
+        })
     }
 
     /// One activity report entry whole.
@@ -1387,9 +1403,14 @@ impl Shelf {
     ///
     /// # Errors
     /// When the site does not answer, or the list is private.
-    pub async fn author_bookmarks(&self, user_id: i64) -> Result<Vec<Novel>, String> {
+    pub async fn author_bookmarks(
+        &self,
+        user_id: i64,
+    ) -> Result<crate::types::AuthorBookmarks, String> {
+        const LAST_PAGE: i32 = 50;
         let mut codes: Vec<String> = Vec::new();
-        for page in 1..=5 {
+        let mut truncated = false;
+        for page in 1..=LAST_PAGE {
             let address = format!(
                 "https://mypage.syosetu.com/mypagefavnovel/list/userid/{user_id}/{}",
                 if page > 1 {
@@ -1417,6 +1438,7 @@ impl Shelf {
             if codes.len() == before {
                 break;
             }
+            truncated = page == LAST_PAGE;
         }
         let mut by_code: std::collections::HashMap<String, Novel> =
             std::collections::HashMap::new();
@@ -1428,10 +1450,13 @@ impl Shelf {
                 by_code.insert(novel.work_id.clone(), novel);
             }
         }
-        Ok(codes
-            .iter()
-            .filter_map(|code| by_code.remove(code))
-            .collect())
+        Ok(crate::types::AuthorBookmarks {
+            novels: codes
+                .iter()
+                .filter_map(|code| by_code.remove(code))
+                .collect(),
+            truncated,
+        })
     }
 }
 

@@ -9,6 +9,7 @@ import {
   Inset,
   Loading,
   middle,
+  Notice,
   PageScroll,
   SectionHeader,
   SiteTabs,
@@ -133,7 +134,7 @@ export function AuthorPage(props: { userId: number }) {
             </View>
           </If>
           <If when={blogError() !== null}>{failed(blogError(), () => blog.refetch(), blogUrl)}</If>
-          <If when={blog() !== undefined && !blogError() && (blog()?.length ?? 0) === 0}>
+          <If when={blog() !== undefined && !blogError() && (blog()?.entries.length ?? 0) === 0}>
             <EmptyState
               icon="magnifyingGlass"
               title="活動報告はありません"
@@ -146,12 +147,26 @@ export function AuthorPage(props: { userId: number }) {
               }
             />
           </If>
-          <If when={(blog()?.length ?? 0) > 0}>
+          <If when={(blog()?.entries.length ?? 0) > 0}>
             <Entries
               above="tabs"
-              each={blog() ?? []}
+              each={blog()?.entries ?? []}
               keyOf={(entry) => entry.key}
-              header={<SectionHeader title={`${blog()?.length ?? 0}件`} />}
+              header={<SectionHeader title={`${blog()?.entries.length ?? 0}件`} />}
+              footer={
+                blog()?.truncated ? (
+                  <Inset>
+                    <View style={stack}>
+                      <Notice text="一部のみ表示しています。続きはブラウザで見られます。" />
+                      <Button
+                        label="ブラウザで続きを見る"
+                        variant="secondary"
+                        onPress={() => launch(blogUrl)}
+                      />
+                    </View>
+                  </Inset>
+                ) : null
+              }
             >
               {(entry) => (
                 <Entry
@@ -208,7 +223,9 @@ export function AuthorPage(props: { userId: number }) {
           </If>
           <If
             when={
-              bookmarks() !== undefined && !bookmarksError() && (bookmarks()?.length ?? 0) === 0
+              bookmarks() !== undefined &&
+              !bookmarksError() &&
+              (bookmarks()?.novels.length ?? 0) === 0
             }
           >
             <EmptyState
@@ -223,12 +240,26 @@ export function AuthorPage(props: { userId: number }) {
               }
             />
           </If>
-          <If when={(bookmarks()?.length ?? 0) > 0}>
+          <If when={(bookmarks()?.novels.length ?? 0) > 0}>
             <Entries
               above="tabs"
-              each={bookmarks() ?? []}
+              each={bookmarks()?.novels ?? []}
               keyOf={(n) => `${n.source}:${n.workId}`}
-              header={<SectionHeader title={`${bookmarks()?.length ?? 0}作品`} />}
+              header={<SectionHeader title={`${bookmarks()?.novels.length ?? 0}作品`} />}
+              footer={
+                bookmarks()?.truncated ? (
+                  <Inset>
+                    <View style={stack}>
+                      <Notice text="一部のみ表示しています。続きはブラウザで見られます。" />
+                      <Button
+                        label="ブラウザで続きを見る"
+                        variant="secondary"
+                        onPress={() => launch(bookmarksUrl)}
+                      />
+                    </View>
+                  </Inset>
+                ) : null
+              }
             >
               {(n) => <NovelTile novel={n()} place="author" rich />}
             </Entries>
