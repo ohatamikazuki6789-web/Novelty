@@ -21,7 +21,11 @@
       "reader-black": "#000000",
       "reader-black-ink": "#FAF8F2",
       "reader-kinari": "#F5EFE0",
-      "reader-kinari-ink": "#2B2620"
+      "reader-kinari-ink": "#2B2620",
+      "reader-accent": "#0068B2",
+      "reader-paper-accent": "#4DA9FF",
+      "reader-line": "#DAD4C6",
+      "reader-paper-line": "#3A3A3C"
     },
     "dark": {
       "background": "#1B262C",
@@ -40,7 +44,11 @@
       "reader-black": "#000000",
       "reader-black-ink": "#FAF8F2",
       "reader-kinari": "#F5EFE0",
-      "reader-kinari-ink": "#2B2620"
+      "reader-kinari-ink": "#2B2620",
+      "reader-accent": "#0068B2",
+      "reader-paper-accent": "#4DA9FF",
+      "reader-line": "#DAD4C6",
+      "reader-paper-line": "#3A3A3C"
     }
   }
 }

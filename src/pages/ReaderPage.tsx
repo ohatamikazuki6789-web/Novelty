@@ -926,6 +926,11 @@ export function ReaderPage(props: {
         <If when={toc()}>
           <ReaderToc
             top={tops().most}
+            paper={settings().readerBackground}
+            bg={paperBg()}
+            inkTone={inkTone()}
+            mutedTone={mutedTone()}
+            accentTone={accentTone()}
             workTitle={workTitle()}
             writer={novel()?.writer ?? ""}
             meta={`${serialWord()} 全${lastEpisode()}話${updatedLabel()}`}

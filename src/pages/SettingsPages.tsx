@@ -72,7 +72,6 @@ export function ReaderSettingsPage() {
             checked={s().isContinuousScroll}
             onChange={({ checked }) => {
               void updateSetting("isContinuousScroll", checked);
-              if (checked) void updateSetting("isVertical", false);
             }}
           />
           <SwitchRow
@@ -81,7 +80,6 @@ export function ReaderSettingsPage() {
             checked={s().isVertical}
             onChange={({ checked }) => {
               void updateSetting("isVertical", checked);
-              if (checked) void updateSetting("isContinuousScroll", false);
             }}
           />
           {s().isVertical ? (

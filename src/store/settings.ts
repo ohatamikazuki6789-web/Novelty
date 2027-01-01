@@ -15,9 +15,21 @@ function applySettings(next: data.Settings): void {
   setColorScheme(next.themeMode);
 }
 
+/**
+ * Scrolling to the next episode and vertical text cannot both be on: the one
+ * just turned on wins, and a saved pair from before the rule keeps scrolling.
+ */
+function exclusive(next: data.Settings, turnedOn?: "isContinuousScroll" | "isVertical"): void {
+  if (!next.isContinuousScroll || !next.isVertical) return;
+  if (turnedOn === "isVertical") next.isContinuousScroll = false;
+  else next.isVertical = false;
+}
+
 /** Loads stored settings and applies the appearance. */
 export async function reloadSettings(): Promise<void> {
-  applySettings(await data.loadSettings());
+  const loaded = await data.loadSettings();
+  exclusive(loaded);
+  applySettings(loaded);
 }
 
 /** Updates one setting optimistically; rolls back and reports if saving fails. */
@@ -34,6 +46,9 @@ export async function updateSetting<K extends keyof data.Settings>(
     next.lineHeight < data.MIN_LINE_HEIGHT_WITH_RUBY
   ) {
     next.lineHeight = data.MIN_LINE_HEIGHT_WITH_RUBY;
+  }
+  if ((key === "isContinuousScroll" || key === "isVertical") && value === true) {
+    exclusive(next, key);
   }
   batch(() => applySettings(next));
   try {

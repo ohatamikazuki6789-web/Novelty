@@ -167,3 +167,15 @@ export const readerGround = (bg: string) =>
 export const readerBar = (bg: string) => look({ backgroundColor: bg });
 export const readerColors = (name: string): { bg: string; ink: string } | null =>
   name === "system" ? null : { bg: token(`reader-${name}`), ink: token(`reader-${name}-ink`) };
+/** The accent as a color on the reader's paper, whatever the app theme. */
+export const readerAccentColor = (name: string): string =>
+  name === "black" ? token("reader-paper-accent") : name === "system" ? ACCENT() : token("reader-accent");
+/** A thin rule on the reader's paper, whatever the app theme. */
+export const readerDivider = (name: string) =>
+  look({
+    height: 1,
+    backgroundColor:
+      name === "black" ? token("reader-paper-line") : name === "system" ? line() : token("reader-line"),
+    marginLeft: space.lg,
+    marginRight: space.lg,
+  });
