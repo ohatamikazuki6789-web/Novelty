@@ -10,7 +10,9 @@ use nsh_core::prelude::*;
 
 use crate::db;
 use crate::shelf::{Key, Outside, Shelf};
-use crate::types::{Changes, Listed, Novel, RankingInput, Saved, SearchInput, Source, Stats};
+use crate::types::{
+    Changes, Listed, Novel, RankingInput, Saved, SearchInput, Source, Stats, WorkRef,
+};
 
 /// The app's one shelf.
 struct Held(Shelf);
@@ -23,6 +25,11 @@ impl Default for Held {
                     // Nocturne's pages ask the reader's age first; the cookie is the answer.
                     let request = if address.starts_with("https://novel18.syosetu.com/") {
                         HttpRequest::get(address).header("Cookie", "over18=yes")
+                    } else if address.starts_with("https://syosetu.org/")
+                        || address.starts_with("https://h.syosetu.org/")
+                    {
+                        // Hameln's age answer: R-18 works stand on the h. host behind it.
+                        HttpRequest::get(address).header("Cookie", "over18=off")
                     } else {
                         HttpRequest::get(address)
                     };
@@ -65,6 +72,7 @@ pub fn at_hand() -> Shelf {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Library,
+    Folders,
     History,
     Saved,
 }
@@ -82,6 +90,9 @@ async fn now(parts: &[Part], key: Option<&Key>) -> Result<Changes, String> {
     let mut changes = Changes::default();
     if parts.contains(&Part::Library) {
         changes.library = Some(shelf.library().await?);
+    }
+    if parts.contains(&Part::Folders) {
+        changes.folders = Some(shelf.folders().await?);
     }
     if parts.contains(&Part::History) {
         changes.history = Some(shelf.history().await?);
@@ -119,7 +130,7 @@ impl Works {
             .await
             .map_err(|e| db::migration_error().unwrap_or(e))?;
         at_hand().clear();
-        now(&[Part::Library, Part::History], None).await
+        now(&[Part::Library, Part::Folders, Part::History], None).await
     }
 
     /// Where the report of a failed start is.
@@ -191,6 +202,42 @@ impl Works {
         let key = (source, work_id);
         at_hand().remove(&key, with_saved).await?;
         now(&[Part::Library, Part::Saved], Some(&key)).await
+    }
+
+    /// Makes a folder of the library.
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn create_folder(name: String) -> Result<Changes, String> {
+        at_hand().create_folder(name.trim()).await?;
+        now(&[Part::Folders], None).await
+    }
+
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn rename_folder(id: i32, name: String) -> Result<Changes, String> {
+        at_hand().rename_folder(i64::from(id), name.trim()).await?;
+        now(&[Part::Folders], None).await
+    }
+
+    /// The works in it stay in the library, unfiled.
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn delete_folder(id: i32) -> Result<Changes, String> {
+        at_hand().delete_folder(i64::from(id)).await?;
+        now(&[Part::Library, Part::Folders], None).await
+    }
+
+    /// Puts works in a folder, or unfiles them when it is none.
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn move_to_folder(
+        works: Vec<WorkRef>,
+        folder_id: Option<i32>,
+    ) -> Result<Changes, String> {
+        at_hand()
+            .move_to_folder(&works, folder_id.map(i64::from))
+            .await?;
+        now(&[Part::Library], None).await
     }
 
     /// Notes that an episode is read.
@@ -320,9 +367,12 @@ impl Works {
             return Ok(None);
         }
         at_hand().clear();
-        now(&[Part::Library, Part::History, Part::Saved], None)
-            .await
-            .map(Some)
+        now(
+            &[Part::Library, Part::Folders, Part::History, Part::Saved],
+            None,
+        )
+        .await
+        .map(Some)
     }
 
     /// How much is kept.

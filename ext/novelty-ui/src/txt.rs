@@ -51,6 +51,7 @@ pub enum Tone {
 enum Weight {
     Regular,
     Semibold,
+    Bold,
 }
 
 impl Kind {
@@ -89,6 +90,7 @@ impl Weight {
         s.font_weight(match self {
             Self::Regular => FontWeight::NORMAL,
             Self::Semibold => FontWeight::SEMIBOLD,
+            Self::Bold => FontWeight::BOLD,
         })
     }
 }
@@ -138,7 +140,11 @@ pub fn Txt(props: TxtProps) -> impl IntoElement {
         .style_with(move |s| {
             let s = props.kind.get().set(s);
             let s = if props.strong.get() {
-                Weight::Semibold.set(s)
+                // A title already stands semibold: strong takes it to bold.
+                match props.kind.get() {
+                    Kind::Title | Kind::Headline => Weight::Bold.set(s),
+                    Kind::Small | Kind::Body => Weight::Semibold.set(s),
+                }
             } else {
                 s
             };

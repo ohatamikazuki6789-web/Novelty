@@ -18,7 +18,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
-  l.added_at as added_at, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
+  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -37,7 +37,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
   n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
-  l.added_at as added_at, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
+  l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
 join novels n on n.source = l.source and n.work_id = l.work_id
 left join reading_history h on h.source = l.source and h.work_id = l.work_id
@@ -562,6 +562,97 @@ pub async fn remove_library(
             .await
             .map_err(err)?;
     }
+    Ok(())
+}
+
+/// The folders of the library, oldest first, as JSON.
+/// # Errors
+/// Returns an error message when the operation fails.
+pub async fn folders() -> Result<String, String> {
+    let pool = get_pool()?;
+    let rows = sqlx::query("select id, name from library_folders order by created_at asc, id asc")
+        .fetch_all(&pool)
+        .await
+        .map_err(err)?;
+    let out: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            use sqlx::Row;
+            json!({
+                "id": row.try_get::<i64, _>("id").unwrap_or_default(),
+                "name": row.try_get::<String, _>("name").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Value::Array(out).to_string())
+}
+
+/// # Errors
+/// Returns an error message when the operation fails.
+pub async fn create_folder(name: &str) -> Result<(), String> {
+    let pool = get_pool()?;
+    sqlx::query("insert into library_folders (name, created_at) values (?, ?)")
+        .bind(name)
+        .bind(now_ms())
+        .execute(&pool)
+        .await
+        .map_err(err)?;
+    Ok(())
+}
+
+/// # Errors
+/// Returns an error message when the operation fails.
+pub async fn rename_folder(id: i64, name: &str) -> Result<(), String> {
+    let pool = get_pool()?;
+    sqlx::query("update library_folders set name = ? where id = ?")
+        .bind(name)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .map_err(err)?;
+    Ok(())
+}
+
+/// The works in it stay in the library, unfiled.
+/// # Errors
+/// Returns an error message when the operation fails.
+pub async fn delete_folder(id: i64) -> Result<(), String> {
+    let pool = get_pool()?;
+    let mut tx = pool.begin().await.map_err(err)?;
+    sqlx::query("update library_entries set folder_id = null where folder_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(err)?;
+    sqlx::query("delete from library_folders where id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(err)?;
+    tx.commit().await.map_err(err)?;
+    Ok(())
+}
+
+/// Puts works in a folder, or unfiles them when it is none. A work not in the
+/// library is left as it is.
+/// # Errors
+/// Returns an error message when the operation fails.
+pub async fn move_to_folder(
+    works: &[(String, String)],
+    folder_id: Option<i64>,
+) -> Result<(), String> {
+    let pool = get_pool()?;
+    let mut tx = pool.begin().await.map_err(err)?;
+    for (source, work_id) in works {
+        sqlx::query("update library_entries set folder_id = ? where source = ? and work_id = ?")
+            .bind(folder_id)
+            .bind(source)
+            .bind(work_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(err)?;
+    }
+    tx.commit().await.map_err(err)?;
     Ok(())
 }
 

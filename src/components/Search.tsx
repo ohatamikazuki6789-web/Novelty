@@ -20,6 +20,7 @@ import {
   Sheet,
   Tabs,
   TitleBar,
+  Txt,
   View,
 } from "novelty-ui";
 import * as data from "../data";
@@ -139,7 +140,20 @@ export function createSearch(active: () => boolean, scope: SearchScope = "site")
   const switchSource = (src: data.Source) => {
     if (src === source()) return;
     source.set(src);
-    if (src !== "kakuyomu") {
+    if (src === "hameln") {
+      title.set(false);
+      ex.set(false);
+      keyword.set(false);
+      wname.set(false);
+      genreIds.set([]);
+      novelType.set("");
+      order.set("new");
+      serialStatus.set("");
+      charRange.set("");
+      charMin.set("");
+      charMax.set("");
+      notword.set("");
+    } else if (src !== "kakuyomu") {
       serialStatus.set("");
       genreIds.set([]);
     } else {
@@ -268,6 +282,7 @@ export function SearchForm(props: { search: Search }) {
             { value: "narou", label: "なろう" },
             { value: "kakuyomu", label: "カクヨム" },
             { value: "nocturne", label: "ノクターン" },
+            { value: "hameln", label: "ハーメルン" },
           ]}
         />
       ) : null}
@@ -283,7 +298,7 @@ export function SearchForm(props: { search: Search }) {
             search
             onSubmit={() => run(true)}
           />
-          {scope === "site" && source() !== "kakuyomu" ? (
+          {scope === "site" && source() !== "kakuyomu" && source() !== "hameln" ? (
             <CheckGroup label="検索対象">
               <CheckRow
                 label="タイトル"
@@ -307,7 +322,12 @@ export function SearchForm(props: { search: Search }) {
               />
             </CheckGroup>
           ) : null}
-          {scope === "site" ? (
+          {scope === "site" && source() === "hameln" ? (
+            <Txt kind="small" tone="muted">
+              ハーメルンはキーワード検索のみ対応しています。ジャンル（原作カテゴリ）と文字数での絞り込みはできません。
+            </Txt>
+          ) : null}
+          {scope === "site" && source() !== "hameln" ? (
             <>
               {source() !== "nocturne" ? (
                 <>

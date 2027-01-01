@@ -33,6 +33,10 @@ pub struct EpisodeTextProps {
     pub font: Prop<SharedString>,
     /// Their color, as `#rrggbb`.
     pub color: Prop<SharedString>,
+    /// How heavy they are, 100 to 900: a family with that weight is drawn in it.
+    pub weight: Prop<i32>,
+    /// A stroke around each letter, as a share of its size, for a family of one weight.
+    pub embolden: Prop<f32>,
 }
 
 /// Draws the text of an open episode from `start` on.
@@ -42,6 +46,7 @@ pub fn EpisodeText(props: EpisodeTextProps) -> impl IntoElement {
         let color: Rgba = props.color.with(|text| text.parse().unwrap_or_default());
         let paper = Painter::new()
             .fill_color(color)
+            .stroke_color(color)
             .text_align(CanvasTextAlign::Left)
             .text_baseline(CanvasTextBaseline::Top);
         let key = (props.source.get(), props.work_id.get());
@@ -52,9 +57,12 @@ pub fn EpisodeText(props: EpisodeTextProps) -> impl IntoElement {
         let layout = set_once(&text.hybrid, &setting.into());
         let font = props.font.get();
         let (start, screen) = (props.start.get(), props.screen.get());
+        let (weight, embolden) = (props.weight.get(), props.embolden.get());
         pieces(&layout, setting, start, screen)
             .into_iter()
-            .fold(paper, |paper, (ops, x, y)| draw(paper, ops, &font, x, y))
+            .fold(paper, |paper, (ops, x, y)| {
+                draw(paper, ops, &font, weight, embolden, x, y)
+            })
     })
     .size_full()
 }
@@ -93,23 +101,49 @@ fn pieces(
     vec![(ops, x, y)]
 }
 
-fn draw(paper: Painter, ops: Vec<&Op>, font: &str, x: f32, y: f32) -> Painter {
+fn draw(
+    paper: Painter,
+    ops: Vec<&Op>,
+    font: &str,
+    weight: i32,
+    embolden: f32,
+    x: f32,
+    y: f32,
+) -> Painter {
     let mut size = 0.0;
     ops.into_iter().fold(paper, |mut paper, op| {
         if op.size.to_bits() != f32::to_bits(size) {
             size = op.size;
-            paper = paper.font(&format!("{size}px {font}"));
+            paper = paper
+                .font(&format!("{weight} {size}px {font}"))
+                .line_width(size * embolden);
         }
         let (x, y) = (x + op.x, y + op.y);
+        // Stroked in its own color, a letter of a one-weight family stands heavier.
+        let stroked = embolden > 0.0;
         match op.turned {
-            None => paper.fill_text(&op.text, x, y),
-            Some(scale) => paper
-                .save()
-                .translate(size.mul_add(scale, x), y)
-                .rotate(FRAC_PI_2)
-                .scale(scale, scale)
-                .fill_text(&op.text, 0.0, 0.0)
-                .restore(),
+            None => {
+                let paper = paper.fill_text(&op.text, x, y);
+                if stroked {
+                    paper.stroke_text(&op.text, x, y)
+                } else {
+                    paper
+                }
+            }
+            Some(scale) => {
+                let paper = paper
+                    .save()
+                    .translate(size.mul_add(scale, x), y)
+                    .rotate(FRAC_PI_2)
+                    .scale(scale, scale)
+                    .fill_text(&op.text, 0.0, 0.0);
+                let paper = if stroked {
+                    paper.stroke_text(&op.text, 0.0, 0.0)
+                } else {
+                    paper
+                };
+                paper.restore()
+            }
         }
     })
 }

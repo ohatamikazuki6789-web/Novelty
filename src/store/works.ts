@@ -6,7 +6,14 @@
 
 import { batch, signal, untracked } from "nsh";
 import { Reader, type Extent, type Opened, type TextSetting } from "novelty-reader";
-import { Works, type Changes, type Saved, type Saving, type Stats } from "novelty-works";
+import {
+  Works,
+  type Changes,
+  type Folder,
+  type Saved,
+  type Saving,
+  type Stats,
+} from "novelty-works";
 import type { Listed, Novel, RankingInput, SearchInput, Work } from "../data";
 import type { WorkId } from "./nav";
 import { reloadSettings, settings } from "./settings";
@@ -17,6 +24,7 @@ export const keyOf = (work: WorkId): string => `${work.source}:${work.workId}`;
 const KEPT = 16;
 
 const library = signal<Novel[]>([]);
+const folders = signal<Folder[]>([]);
 const history = signal<Novel[]>([]);
 const saved = signal<Saved | null>(null);
 const saving = signal<Saving[]>([]);
@@ -24,6 +32,8 @@ const works = signal<Record<string, Work>>({});
 
 /** The works of the library. */
 export const libraryWorks = (): Novel[] => library();
+/** The folders of the library, oldest first. */
+export const libraryFolders = (): Folder[] => folders();
 /** The works that were read, the last one first. */
 export const historyWorks = (): Novel[] => history();
 /** The works with saved episodes, once `loadSaved` told of them. */
@@ -39,6 +49,7 @@ export const workOf = (work: WorkId): Work | undefined => works()[keyOf(work)];
 function apply(changes: Partial<Changes>): void {
   batch(() => {
     if (changes.library) library.set(changes.library);
+    if (changes.folders) folders.set(changes.folders);
     if (changes.history) history.set(changes.history);
     if (changes.saved) saved.set(changes.saved);
     if (changes.saving) saving.set(changes.saving);
@@ -81,6 +92,17 @@ export const removeFromLibrary = (work: WorkId, withSaved: boolean) =>
   change(Works.remove(work.source, work.workId, withSaved));
 export const recordReading = (work: WorkId, episode: number) =>
   change(Works.read(work.source, work.workId, episode));
+export const createFolder = (name: string) => change(Works.createFolder(name));
+export const renameFolder = (id: number, name: string) => change(Works.renameFolder(id, name));
+export const deleteFolder = (id: number) => change(Works.deleteFolder(id));
+/** Puts works in a folder, or unfiles them when it is null. */
+export const moveWorksToFolder = (works: WorkId[], folderId: number | null) =>
+  change(
+    Works.moveToFolder(
+      works.map((w) => ({ source: w.source, workId: w.workId })),
+      folderId ?? undefined,
+    ),
+  );
 export const removeFromHistory = (work: WorkId) => change(Works.unread(work.source, work.workId));
 
 // ---------------------------------------------------------------- its episodes
@@ -139,7 +161,7 @@ export const stats = (): Promise<Stats> => Works.stats();
 function backupName(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v21.db`;
+  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v22.db`;
 }
 /** Where the copy is; null when the user saved none. */
 export const backUp = async (): Promise<string | null> =>

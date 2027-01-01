@@ -19,6 +19,7 @@ import {
   ReadButton,
   row,
   SectionHeader,
+  SelectField,
   siteColor,
   showError,
   space,
@@ -35,6 +36,9 @@ import {
   episodeKey,
   forgetEpisode,
   knowWork,
+  libraryFolders,
+  libraryWorks,
+  moveWorksToFolder,
   leaveAt,
   leftHalfway,
   moreContents,
@@ -442,6 +446,32 @@ export function DetailPage(props: {
             />
           </View>
         </View>
+        {d?.inLibrary === true ? (
+          <SelectField
+            label="フォルダ"
+            value={String(
+              libraryWorks().find((n) => n.source === props.source && n.workId === props.workId)
+                ?.folderId ?? "",
+            )}
+            onChange={({ value }) => {
+              const folder = libraryFolders().find((f) => String(f.id) === value);
+              void (async () => {
+                try {
+                  await moveWorksToFolder([props], folder ? folder.id : null);
+                  toast(
+                    folder ? `フォルダ「${folder.name}」へ移動しました` : "フォルダから外しました",
+                  );
+                } catch (e) {
+                  await showError(data.toAppError(e, "フォルダへ移動できませんでした"));
+                }
+              })();
+            }}
+            items={[
+              { value: "", title: "未分類" },
+              ...libraryFolders().map((f) => ({ value: String(f.id), title: f.name })),
+            ]}
+          />
+        ) : null}
         {offline() ? (
           <Txt kind="small" tone="muted">
             オフラインモード中は保存できません

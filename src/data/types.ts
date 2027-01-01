@@ -1,5 +1,6 @@
 export type {
   EpisodeMeta,
+  Folder,
   Listed,
   Novel,
   RankingInput,
@@ -20,6 +21,8 @@ export interface Settings {
       a strong pull at the end of one goes on to the next, instead of running into it. */
   isContinuousScroll: boolean;
   readerFont: "mincho" | "gothic";
+  /** How heavy the letters of an episode are: the mincho has one weight, so it is stroked. */
+  readerWeight: "standard" | "bold" | "bolder";
   readerBackground: "system" | "white" | "black" | "kinari";
   isRubyEnabled: boolean;
   isOfflineMode: boolean;

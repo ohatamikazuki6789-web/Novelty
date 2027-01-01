@@ -199,6 +199,16 @@ export function EpisodeSheet(props: {
           start={canvasStart()}
           screen={screen()}
           font={settings().readerFont === "gothic" ? PlexSans : GenEiKoburi}
+          weight={
+            settings().readerFont === "gothic"
+              ? { standard: 400, bold: 500, bolder: 600 }[settings().readerWeight]
+              : 400
+          }
+          embolden={
+            settings().readerFont === "gothic"
+              ? 0
+              : { standard: 0, bold: 0.04, bolder: 0.08 }[settings().readerWeight]
+          }
           color={paperInk()}
         />
       </View>

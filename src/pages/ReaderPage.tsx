@@ -630,13 +630,27 @@ export function ReaderPage(props: {
           }}
         />
         <If when={index === 1}>
-          <Txt role="header" accessibilityLevel={1} kind="headline" tone={inkTone()} lines={2}>
+          <Txt
+            role="header"
+            accessibilityLevel={1}
+            kind="headline"
+            tone={inkTone()}
+            strong={settings().readerWeight !== "standard"}
+            lines={2}
+          >
             {workTitle()}
           </Txt>
           <Txt tone={mutedTone()}>{novel()?.writer ?? ""}</Txt>
           <View style={{ height: space.xl * 2 }} />
         </If>
-        <Txt role="header" accessibilityLevel={2} kind="title" tone={inkTone()} lines={2}>
+        <Txt
+          role="header"
+          accessibilityLevel={2}
+          kind="title"
+          tone={inkTone()}
+          strong={settings().readerWeight !== "standard"}
+          lines={2}
+        >
           {titleOf(index)}
         </Txt>
       </View>

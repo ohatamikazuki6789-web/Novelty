@@ -11,6 +11,7 @@ pub enum Source {
     Narou,
     Kakuyomu,
     Nocturne,
+    Hameln,
 }
 
 impl Source {
@@ -21,6 +22,7 @@ impl Source {
             Self::Narou => "narou",
             Self::Kakuyomu => "kakuyomu",
             Self::Nocturne => "nocturne",
+            Self::Hameln => "hameln",
         }
     }
 
@@ -62,6 +64,8 @@ pub struct Novel {
     pub general_all_no: Option<i32>,
     pub total_chars: Option<i64>,
     pub added_at: Option<f64>,
+    /// The folder of the library it stands in, when it is in one.
+    pub folder_id: Option<i32>,
     pub last_episode_id: Option<i32>,
     pub viewed_at: Option<f64>,
     pub updated_at: Option<f64>,
@@ -128,11 +132,29 @@ pub struct Saving {
     pub error: Option<String>,
 }
 
+/// A folder the library is parted into, across the sites.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
+#[serde(default)]
+pub struct Folder {
+    pub id: i32,
+    pub name: String,
+}
+
+/// A work named by its site and its id there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorkRef {
+    pub source: Source,
+    pub work_id: String,
+}
+
 /// What is another than before. A part that is unset is as it was.
 #[derive(Clone, Debug, Default, PartialEq, JsObject)]
 pub struct Changes {
     /// The works of the library.
     pub library: Option<Vec<Novel>>,
+    /// The folders of the library.
+    pub folders: Option<Vec<Folder>>,
     /// The works that were read, the last one first.
     pub history: Option<Vec<Novel>>,
     pub saved: Option<Saved>,

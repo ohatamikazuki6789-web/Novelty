@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   isPageFlip: false,
   isContinuousScroll: true,
   readerFont: "mincho",
+  readerWeight: "bold",
   readerBackground: "system",
   isRubyEnabled: true,
   isOfflineMode: false,
@@ -29,7 +30,11 @@ const KEY = "settings";
 export async function loadSettings(): Promise<Settings> {
   try {
     const saved = JSON.parse((await Storage.getItem(KEY)) ?? "{}") as Partial<Settings>;
-    return { ...DEFAULT_SETTINGS, ...saved };
+    const loaded = { ...DEFAULT_SETTINGS, ...saved };
+    if (!["standard", "bold", "bolder"].includes(loaded.readerWeight)) {
+      loaded.readerWeight = DEFAULT_SETTINGS.readerWeight;
+    }
+    return loaded;
   } catch (e) {
     console.log("loadSettings failed", e);
     return DEFAULT_SETTINGS;

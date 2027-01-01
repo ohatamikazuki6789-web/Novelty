@@ -50,6 +50,20 @@ export function ReaderSettingsPage() {
             }}
           />
         </ListGroup>
+        <ListGroup title="文字の太さ">
+          <RadioRows
+            label="文字の太さ"
+            options={[
+              { value: "standard", title: "標準" },
+              { value: "bold", title: "太め" },
+              { value: "bolder", title: "もっと太い" },
+            ]}
+            value={s().readerWeight}
+            onChange={({ value }) => {
+              void updateSetting("readerWeight", value);
+            }}
+          />
+        </ListGroup>
         <ListGroup title="背景色">
           <RadioRows
             label="背景色"

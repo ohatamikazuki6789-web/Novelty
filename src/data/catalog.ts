@@ -27,6 +27,8 @@ export const GENRES: Record<Source, { id: string; name: string }[]> = {
   ],
   // The R18 API has no genre; Nocturne works carry none.
   nocturne: [],
+  // Hameln parts works by the work they are of, not by genre.
+  hameln: [],
   kakuyomu: [
     { id: "LOVE_STORY", name: "恋愛" },
     { id: "ROMANCE", name: "ラブコメ" },
@@ -57,6 +59,13 @@ export const RANKING_TYPES: Record<Source, { id: string; label: string; path: st
     { id: "m", label: "月間", path: "monthlypoint" },
     { id: "q", label: "四半期", path: "quarterpoint" },
     { id: "all", label: "累計", path: "hyoka" },
+  ],
+  hameln: [
+    { id: "day", label: "日間", path: "rank_day" },
+    { id: "week", label: "週間", path: "rank_week" },
+    { id: "month", label: "月間", path: "rank_month" },
+    { id: "year", label: "年間", path: "rank_year" },
+    { id: "total", label: "累計", path: "rank_total" },
   ],
   kakuyomu: [
     { id: "daily", label: "日間", path: "daily" },
@@ -100,6 +109,7 @@ export const NOVEL_ORDERS: Record<string, string> = {
 
 export function buildWorkUrl(source: Source, workId: string): string {
   if (source === "kakuyomu") return `https://kakuyomu.jp/works/${workId}`;
+  if (source === "hameln") return `https://syosetu.org/novel/${workId}/`;
   const host = source === "nocturne" ? "novel18.syosetu.com" : "ncode.syosetu.com";
   return `https://${host}/${workId.toLowerCase()}/`;
 }
@@ -109,11 +119,12 @@ export const SOURCE_LABELS: Record<Source, string> = {
   narou: "なろう",
   kakuyomu: "カクヨム",
   nocturne: "ノクターン",
+  hameln: "ハーメルン",
 };
 
 export function genreName(source: Source, genreId?: string | null): string {
   // Nocturne works have no genre to name.
-  if (source === "nocturne") return "";
+  if (source === "nocturne" || source === "hameln") return "";
   if (!genreId || genreId === "-1") return "不明";
   return GENRES[source].find((g) => g.id === genreId)?.name ?? "不明";
 }

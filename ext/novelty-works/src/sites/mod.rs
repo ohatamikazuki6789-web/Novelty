@@ -46,7 +46,7 @@ const NAROU_PART: i32 = 100;
 pub const fn part_of(source: Source, episode: i32) -> i32 {
     match source {
         Source::Narou | Source::Nocturne => (episode + NAROU_PART - 1) / NAROU_PART,
-        Source::Kakuyomu => 1,
+        Source::Kakuyomu | Source::Hameln => 1,
     }
 }
 
@@ -110,6 +110,7 @@ pub fn work(source: Source, work_id: &str) -> String {
             ],
         ),
         Source::Kakuyomu => format!("https://kakuyomu.jp/works/{work_id}"),
+        Source::Hameln => format!("https://syosetu.org/?mode=ss_detail&nid={work_id}"),
     }
 }
 
@@ -182,6 +183,17 @@ pub fn search(query: &SearchInput, page: i32) -> String {
             params.extend(narou_page(query.source, page));
             address(api_of(query.source), &params)
         }
+        // Hameln's detailed search is its own form; the word and the page are what is asked.
+        // Its genre is the work it is of, not a genre, and length is not asked either:
+        // the form says so rather than pretending.
+        Source::Hameln => address(
+            "https://syosetu.org/search/",
+            &[
+                ("mode", Some("search".to_owned())),
+                ("word", query.word.clone()),
+                ("page", from_second(page)),
+            ],
+        ),
         Source::Kakuyomu => address(
             "https://kakuyomu.jp/search",
             &[
@@ -218,6 +230,13 @@ pub fn ranking(query: &RankingInput, page: i32) -> String {
             params.push(("nocgenre", nocturne_only(query.source)));
             address(api_of(query.source), &params)
         }
+        Source::Hameln => address(
+            "https://syosetu.org/",
+            &[
+                ("mode", Some(query.path.clone())),
+                ("page", from_second(page)),
+            ],
+        ),
         Source::Kakuyomu => {
             let genre = query
                 .genre_id
@@ -275,6 +294,7 @@ pub fn read_search(source: Source, text: &str) -> Result<Listed, String> {
     match source {
         Source::Narou | Source::Nocturne => read_narou_list(source, text),
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
+        Source::Hameln => Ok(listed(pages::hameln_parse_list(text))),
     }
 }
 
@@ -286,6 +306,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
             found.has_more = narou_goes_on(found.novels.len(), page);
             found
         }),
+        Source::Hameln => Ok(listed(pages::hameln_parse_list(text))),
         Source::Kakuyomu => {
             pages::kakuyomu_parse_ranking(text)
                 .map(listed)
@@ -306,6 +327,12 @@ pub fn read_episode(source: Source, short: bool, html: &str) -> (String, Option<
     let (page, elements) = match source {
         Source::Narou | Source::Nocturne => {
             let page = pages::narou_parse_episode(html, short);
+            let body = page["bodyHtml"].as_str().unwrap_or_default();
+            let elements = bodies::parse_narou_content(body);
+            (page, elements)
+        }
+        Source::Hameln => {
+            let page = pages::hameln_parse_episode(html);
             let body = page["bodyHtml"].as_str().unwrap_or_default();
             let elements = bodies::parse_narou_content(body);
             (page, elements)

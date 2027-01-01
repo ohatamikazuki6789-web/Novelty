@@ -2,20 +2,41 @@ import { computed, effect, signal, untracked } from "nsh";
 import {
   Button,
   confirmAction,
+  Disclosure,
   EmptyState,
   Entries,
+  Field,
   IconButton,
+  Inset,
+  type Layout,
+  ListGroup,
+  row,
   screen,
   showError,
   SiteTabs,
+  space,
   toast,
+  Txt,
   View,
 } from "novelty-ui";
 import * as data from "../data";
 import { FilterPanel } from "../components/FilterPanel";
 import { NovelTile } from "../components/NovelTile";
 import { createSearch, SearchForm, SearchResults } from "../components/Search";
-import { libraryWorks, refreshWork, removeFromLibrary, settings } from "../store";
+import {
+  createFolder,
+  deleteFolder,
+  libraryFolders,
+  libraryWorks,
+  moveWorksToFolder,
+  refreshWork,
+  removeFromLibrary,
+  renameFolder,
+  settings,
+} from "../store";
+
+const wrap = { ...row, flexWrap: "wrap", gap: space.sm } satisfies Layout;
+const keyOf = (n: data.Novel) => `${n.source}:${n.workId}`;
 
 async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
   const title = novel.title ?? novel.workId;
@@ -36,34 +57,13 @@ async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
   }
 }
 
-function LibraryEntry(props: { novel: data.Novel }) {
-  const unread = () => data.unreadCount(props.novel);
-  return (
-    <NovelTile
-      novel={props.novel}
-      place="library"
-      unread={unread() > 0 ? `未読 ${unread().toLocaleString()}話` : undefined}
-      done={unread() === 0 && (props.novel.lastEpisodeId ?? 0) > 0}
-      meta={[data.serialLabel(props.novel), data.updatedLabel(props.novel)]
-        .filter(Boolean)
-        .join(" ・ ")}
-      menu={[
-        {
-          label: "ライブラリから削除",
-          onSelect: () => {
-            void confirmRemove(props.novel, false);
-          },
-        },
-        {
-          label: "保存済みの本文も削除",
-          destructive: true,
-          onSelect: () => {
-            void confirmRemove(props.novel, true);
-          },
-        },
-      ]}
-    />
-  );
+async function move(works: data.Novel[], folderId: number | null, folderName?: string) {
+  try {
+    await moveWorksToFolder(works, folderId);
+    toast(folderName ? `フォルダ「${folderName}」へ移動しました` : "フォルダから外しました");
+  } catch (e) {
+    await showError(data.toAppError(e, "フォルダへ移動できませんでした"));
+  }
 }
 
 export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void }) {
@@ -71,6 +71,13 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const onlyOngoing = signal(false);
   const genreId = signal("");
   const filterOpen = signal(false);
+  /** "" is every folder, "none" is unfiled, else a folder's id. */
+  const folderFilter = signal("");
+  const folderOpen = signal(false);
+  const folderName = signal("");
+  const editingFolder = signal<number | null>(null);
+  const selecting = signal(false);
+  const selected = signal<ReadonlySet<string>>(new Set());
   const search = createSearch(() => props.active, "library");
   // Fill in episode counts / update dates once, a few at a time, without hammering the sites.
   let refreshed = false;
@@ -86,13 +93,25 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     })();
   });
 
+  /** The works of the site tab now open: folder counts are counted inside it. */
+  const inTab = computed(() =>
+    libraryWorks().filter((n) => sourceFilter() === "" || n.source === sourceFilter()),
+  );
+  const inFolder = (n: data.Novel, folder: string) => {
+    if (folder === "") return true;
+    if (folder === "none") return n.folderId === null || n.folderId === undefined;
+    return n.folderId === Number(folder);
+  };
+  const countIn = (folder: string) => inTab().filter((n) => inFolder(n, folder)).length;
+
   const shown = computed(() => {
-    const [source, genre] = [sourceFilter(), genreId()];
+    const [source, genre, folder] = [sourceFilter(), genreId(), folderFilter()];
     return libraryWorks().filter(
       (n) =>
         (source === "" || n.source === source) &&
         (!onlyOngoing() || n.end === 1) &&
-        (genre === "" || n.genreId === genre),
+        (genre === "" || n.genreId === genre) &&
+        inFolder(n, folder),
     );
   });
 
@@ -101,6 +120,140 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const setSource = (value: data.Source | "") => {
     sourceFilter.set(value);
     genreId.set("");
+  };
+
+  const submitFolder = async () => {
+    const name = folderName().trim();
+    if (name === "") return;
+    try {
+      if (editingFolder() !== null) {
+        await renameFolder(editingFolder() as number, name);
+        toast("フォルダの名前を変えました");
+      } else {
+        await createFolder(name);
+        toast(`フォルダ「${name}」を作りました`);
+      }
+      folderName.set("");
+      editingFolder.set(null);
+    } catch (e) {
+      await showError(data.toAppError(e, "フォルダを保存できませんでした"));
+    }
+  };
+
+  const confirmDeleteFolder = async (folder: data.Folder) => {
+    const ok = await confirmAction({
+      title: "フォルダを削除",
+      description: `フォルダ「${folder.name}」を削除します。中の作品はライブラリに残り、未分類に戻ります。`,
+      confirmLabel: "削除",
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await deleteFolder(folder.id);
+      if (folderFilter() === String(folder.id)) folderFilter.set("");
+      if (editingFolder() === folder.id) {
+        editingFolder.set(null);
+        folderName.set("");
+      }
+      toast("フォルダを削除しました");
+    } catch (e) {
+      await showError(data.toAppError(e, "フォルダを削除できませんでした"));
+    }
+  };
+
+  const toggleSelected = (novel: data.Novel) => {
+    const next = new Set(selected());
+    if (next.has(keyOf(novel))) next.delete(keyOf(novel));
+    else next.add(keyOf(novel));
+    selected.set(next);
+  };
+  const selectedWorks = () => libraryWorks().filter((n) => selected().has(keyOf(n)));
+  const moveSelected = async (folderId: number | null, folderName?: string) => {
+    if (selected().size === 0) return;
+    await move(selectedWorks(), folderId, folderName);
+    selected.set(new Set());
+    selecting.set(false);
+  };
+
+  const emptyDescription = () => {
+    if (libraryWorks().length === 0) return "「見つける」で探した作品を追加できます。";
+    if (folderFilter() !== "")
+      return "このフォルダには、このサイトタブの作品がありません。フォルダやサイトタブを変えてみてください。";
+    return "絞り込みの条件を変えてみてください。";
+  };
+
+  const folderChip = (value: string, label: string) => (
+    <Button
+      label={`${label} ${countIn(value)}`}
+      variant={folderFilter() === value ? "primary" : "secondary"}
+      onPress={() => folderFilter.set(value)}
+    />
+  );
+
+  const entry = (novel: data.Novel) => {
+    const unread = () => data.unreadCount(novel);
+    const folders = libraryFolders();
+    return (
+      <NovelTile
+        novel={novel}
+        place="library"
+        unread={unread() > 0 ? `未読 ${unread().toLocaleString()}話` : undefined}
+        done={unread() === 0 && (novel.lastEpisodeId ?? 0) > 0}
+        meta={[data.serialLabel(novel), data.updatedLabel(novel)].filter(Boolean).join(" ・ ")}
+        onPress={selecting() ? () => toggleSelected(novel) : undefined}
+        menu={
+          selecting()
+            ? undefined
+            : [
+                ...folders
+                  .filter((f) => f.id !== novel.folderId)
+                  .map((f) => ({
+                    label: `フォルダ「${f.name}」へ移動`,
+                    onSelect: () => {
+                      void move([novel], f.id, f.name);
+                    },
+                  })),
+                ...(novel.folderId !== null && novel.folderId !== undefined
+                  ? [
+                      {
+                        label: "フォルダから外す",
+                        onSelect: () => {
+                          void move([novel], null);
+                        },
+                      },
+                    ]
+                  : []),
+                ...(folders.length === 0
+                  ? [
+                      {
+                        label: "フォルダを作る",
+                        onSelect: () => folderOpen.set(true),
+                      },
+                    ]
+                  : []),
+                {
+                  label: "ライブラリから削除",
+                  onSelect: () => {
+                    void confirmRemove(novel, false);
+                  },
+                },
+                {
+                  label: "保存済みの本文も削除",
+                  destructive: true,
+                  onSelect: () => {
+                    void confirmRemove(novel, true);
+                  },
+                },
+              ]
+        }
+      >
+        <If when={selecting()}>
+          <Txt kind="small" tone={selected().has(keyOf(novel)) ? "accent" : "muted"} strong>
+            {selected().has(keyOf(novel)) ? "選択中" : "タップで選択"}
+          </Txt>
+        </If>
+      </NovelTile>
+    );
   };
 
   return (
@@ -120,9 +273,26 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
               { value: "narou", label: "なろう" },
               { value: "kakuyomu", label: "カクヨム" },
               { value: "nocturne", label: "ノクターン" },
+              { value: "hameln", label: "ハーメルン" },
             ]}
           >
             <IconButton icon="magnifyingGlass" label="検索" onPress={() => search.ask()} />
+            <IconButton
+              icon="folder"
+              label="フォルダ"
+              on={folderOpen() || folderFilter() !== ""}
+              expanded={folderOpen()}
+              onPress={() => folderOpen.set(!folderOpen())}
+            />
+            <IconButton
+              icon="checkSquare"
+              label="選択して移動"
+              on={selecting()}
+              onPress={() => {
+                selecting.set(!selecting());
+                selected.set(new Set());
+              }}
+            />
             <IconButton
               icon="slidersHorizontal"
               label="絞り込み"
@@ -132,6 +302,42 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
               onPress={() => filterOpen.set(!filterOpen())}
             />
           </SiteTabs>
+          <Inset>
+            <View style={wrap}>
+              {folderChip("", "すべて")}
+              {libraryFolders().map((f) => folderChip(String(f.id), f.name))}
+              {folderChip("none", "未分類")}
+            </View>
+            <If when={selecting()}>
+              <View style={wrap}>
+                <Txt strong>{`${selected().size}件選択中`}</Txt>
+                {libraryFolders().map((f) => (
+                  <Button
+                    label={`「${f.name}」へ移動`}
+                    variant="secondary"
+                    onPress={() => {
+                      void moveSelected(f.id, f.name);
+                    }}
+                  />
+                ))}
+                <Button
+                  label="フォルダから外す"
+                  variant="secondary"
+                  onPress={() => {
+                    void moveSelected(null);
+                  }}
+                />
+                <Button
+                  label="完了"
+                  variant="text"
+                  onPress={() => {
+                    selecting.set(false);
+                    selected.set(new Set());
+                  }}
+                />
+              </View>
+            </If>
+          </Inset>
           <Entries
             above="tabs"
             each={shown()}
@@ -149,6 +355,65 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
                     genreId.set(genre);
                   }}
                 />
+                <Disclosure open={folderOpen()}>
+                  <View>
+                    <ListGroup title="フォルダ">
+                      <Inset>
+                        <Field
+                          label={editingFolder() !== null ? "フォルダの名前" : "新しいフォルダ"}
+                          value={folderName()}
+                          onChange={({ value }) => folderName.set(value)}
+                          placeholder="例：読書中"
+                          onSubmit={() => {
+                            void submitFolder();
+                          }}
+                        />
+                        <View style={wrap}>
+                          <Button
+                            label={editingFolder() !== null ? "名前を変える" : "フォルダを作る"}
+                            icon="folderPlus"
+                            onPress={() => {
+                              void submitFolder();
+                            }}
+                          />
+                          <If when={editingFolder() !== null}>
+                            <Button
+                              label="やめる"
+                              variant="text"
+                              onPress={() => {
+                                editingFolder.set(null);
+                                folderName.set("");
+                              }}
+                            />
+                          </If>
+                        </View>
+                        {libraryFolders().map((f) => (
+                          <View style={wrap}>
+                            <Txt strong>{`${f.name}（${countIn(String(f.id))}件）`}</Txt>
+                            <Button
+                              label="名前変更"
+                              variant="text"
+                              onPress={() => {
+                                editingFolder.set(f.id);
+                                folderName.set(f.name);
+                              }}
+                            />
+                            <Button
+                              label="削除"
+                              variant="text"
+                              onPress={() => {
+                                void confirmDeleteFolder(f);
+                              }}
+                            />
+                          </View>
+                        ))}
+                        <Txt kind="small" tone="muted">
+                          フォルダはサイトをまたいで共通です。件数は開いているサイトタブの中の数です。作品の移動は各作品のメニューか、選択して移動からできます。
+                        </Txt>
+                      </Inset>
+                    </ListGroup>
+                  </View>
+                </Disclosure>
                 <If when={shown().length === 0}>
                   <EmptyState
                     icon="books"
@@ -157,11 +422,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
                         ? "ライブラリに作品がありません"
                         : "条件に一致する作品がありません"
                     }
-                    description={
-                      libraryWorks().length === 0
-                        ? "「見つける」で探した作品を追加できます。"
-                        : "絞り込みの条件を変えてみてください。"
-                    }
+                    description={emptyDescription()}
                     action={
                       libraryWorks().length === 0 && props.onOpenExplore ? (
                         <Button
@@ -176,7 +437,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
               </View>
             }
           >
-            {(n) => <LibraryEntry novel={n()} />}
+            {(n) => entry(n())}
           </Entries>
         </View>
       </If>

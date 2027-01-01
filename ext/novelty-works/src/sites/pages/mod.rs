@@ -2,9 +2,11 @@
 
 use serde_json::{Value, json};
 
+pub mod hameln;
 pub mod kakuyomu;
 pub mod narou;
 
+pub use hameln::{hameln_parse_episode, hameln_parse_list, hameln_parse_toc, hameln_parse_work};
 pub use kakuyomu::{
     kakuyomu_parse_episode, kakuyomu_parse_first_episode, kakuyomu_parse_ranking,
     kakuyomu_parse_search, kakuyomu_parse_toc, kakuyomu_parse_work,

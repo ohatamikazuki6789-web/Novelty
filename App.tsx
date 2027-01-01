@@ -2,6 +2,7 @@ import { computed, mount } from "nsh";
 import { NavStack } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { setLocale } from "nsh/i18n";
+import "./assets/fonts/IBMPlexSansJP-Bold.ttf";
 import "./assets/fonts/IBMPlexSansJP-Medium.ttf";
 import "./assets/fonts/IBMPlexSansJP-Regular.ttf";
 import "./assets/fonts/IBMPlexSansJP-SemiBold.ttf";

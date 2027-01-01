@@ -139,6 +139,15 @@ impl Shelf {
             .map_err(|e| unread("通信", &e))?;
         // Nocturne's age check answers instead of the page when it is not passed:
         // say so, rather than read it as a work with no episodes.
+        if (address.starts_with("https://syosetu.org/")
+            || address.starts_with("https://h.syosetu.org/"))
+            && text.contains("Just a moment")
+        {
+            return Err(unread(
+                "アクセス確認",
+                "ハーメルンのアクセス確認に止められました。しばらく待ってからもう一度試してください",
+            ));
+        }
         if address.starts_with("https://novel18.syosetu.com/")
             && text.contains("ageauth")
             && !text.contains("p-novel__text")
@@ -243,6 +252,26 @@ impl Shelf {
         )
     }
 
+    /// A Hameln page, on the R-18 host when the main one does not have the work.
+    async fn hameln_page(&self, path: &str, marker: &str) -> Result<String, String> {
+        let main = self.fetch(format!("https://syosetu.org{path}")).await;
+        match main {
+            Ok(html) if html.contains(marker) => Ok(html),
+            Ok(_) | Err(_) => self.fetch(format!("https://h.syosetu.org{path}")).await,
+        }
+    }
+
+    async fn hameln_contents(&self, key: &Key) -> Result<Vec<Value>, String> {
+        let html = self
+            .hameln_page(&format!("/novel/{}/", key.1), "honbun")
+            .await
+            .or_else(|_| Ok::<String, String>(String::new()))?;
+        Ok(match crate::sites::pages::hameln_parse_toc(&html, &key.1) {
+            Value::Array(episodes) => episodes,
+            _ => Vec::new(),
+        })
+    }
+
     async fn kakuyomu_contents(&self, key: &Key, page: &str) -> Result<Vec<Value>, String> {
         let first = crate::sites::pages::kakuyomu_parse_first_episode(page, &key.1)
             .map_err(|e| unread("目次", &e))?;
@@ -298,6 +327,24 @@ impl Shelf {
                     .map_err(|e| unread("作品", &e));
                 (info, self.kakuyomu_contents(key, &page).await)
             }
+            Source::Hameln => {
+                let detail = self
+                    .hameln_page(&format!("/?mode=ss_detail&nid={}", key.1), "タイトル")
+                    .await?;
+                let contents_page = self
+                    .hameln_page(&format!("/novel/{}/", key.1), "honbun")
+                    .await
+                    .unwrap_or_default();
+                let info = crate::sites::pages::hameln_parse_work(&detail, &contents_page, &key.1)
+                    .map_err(|e| unread("作品", &e));
+                let contents = Ok(
+                    match crate::sites::pages::hameln_parse_toc(&contents_page, &key.1) {
+                        Value::Array(episodes) => episodes,
+                        _ => Vec::new(),
+                    },
+                );
+                (info, contents)
+            }
         };
         match info {
             Err(e) if e == NOT_FOUND => {
@@ -331,6 +378,7 @@ impl Shelf {
                         let page = this.fetch(sites::work(key.0, &key.1)).await?;
                         this.kakuyomu_contents(&key, &page).await?
                     }
+                    Source::Hameln => this.hameln_contents(&key).await?,
                 };
                 this.write_contents(&key, found).await
             };
@@ -380,8 +428,19 @@ impl Shelf {
                 .url
                 .clone()
                 .ok_or_else(|| unread("本文", "話のURLがありません"))?,
+            Source::Hameln => meta.url.clone().unwrap_or_else(|| {
+                format!("https://syosetu.org/novel/{}/{}.html", key.1, meta.index)
+            }),
         };
         let html = self.fetch(address.clone()).await?;
+        // An R-18 work stands on the h. host: the main one answers without the text.
+        let html = if key.0 == Source::Hameln && !html.contains("honbun") {
+            self.fetch(address.replacen("https://syosetu.org", "https://h.syosetu.org", 1))
+                .await
+                .unwrap_or(html)
+        } else {
+            html
+        };
         let (hybrid, title) = sites::read_episode(key.0, short, &html);
         Ok(Text {
             hybrid,
@@ -680,6 +739,44 @@ impl Shelf {
         }
         self.changed(key);
         Ok(())
+    }
+
+    /// # Errors
+    /// When the database cannot be read.
+    pub async fn folders(&self) -> Result<Vec<crate::types::Folder>, String> {
+        parsed(&queries::folders().await?)
+    }
+
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn create_folder(&self, name: &str) -> Result<(), String> {
+        queries::create_folder(name).await
+    }
+
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn rename_folder(&self, id: i64, name: &str) -> Result<(), String> {
+        queries::rename_folder(id, name).await
+    }
+
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn delete_folder(&self, id: i64) -> Result<(), String> {
+        queries::delete_folder(id).await
+    }
+
+    /// # Errors
+    /// When the database cannot be written.
+    pub async fn move_to_folder(
+        &self,
+        works: &[crate::types::WorkRef],
+        folder_id: Option<i64>,
+    ) -> Result<(), String> {
+        let works: Vec<(String, String)> = works
+            .iter()
+            .map(|w| (w.source.id().to_owned(), w.work_id.clone()))
+            .collect();
+        queries::move_to_folder(&works, folder_id).await
     }
 
     /// # Errors
