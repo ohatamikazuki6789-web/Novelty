@@ -216,15 +216,24 @@ export function ReaderPage(props: {
   let pendingAtHead = false;
   /** A parted-episode change is flowing: no second pull until it settles. */
   let transitioning = false;
+  /** A destination chosen (from the contents) while a parted change flows: gone to once it lands. */
+  let queuedGo: { target: number; atEnd: boolean } | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
   /** A parted change that never lands must not lock the pull for good. */
   const endTransition = () => {
     transitioning = false;
+    queuedGo = null;
     pendingNextFlow = null;
     pendingPrevFlow = null;
     clearTimeout(settleTimer);
     clearTimeout(watchdogTimer);
+  };
+  /** After a parted change lands, go where was chosen while it flowed, if anywhere. */
+  const runQueuedGo = (landed: number) => {
+    const queued = queuedGo;
+    queuedGo = null;
+    if (queued && queued.target !== landed) goEpisode(queued.target, queued.atEnd);
   };
   cleanup(endTransition);
   /**
@@ -236,7 +245,10 @@ export function ReaderPage(props: {
     const from = episode();
     const joined = flow() && !reduceMotion() && Math.abs(target - from) === 1 && blocks.has(from);
     if (!joined || transitioning) {
-      if (transitioning) return;
+      if (transitioning) {
+        queuedGo = { target, atEnd };
+        return;
+      }
       pendingAtEnd = atEnd;
       pendingAtHead = !atEnd;
       range.set([target]);
@@ -258,16 +270,19 @@ export function ReaderPage(props: {
     clearTimeout(watchdogTimer);
     watchdogTimer = setTimeout(() => {
       if (!transitioning || episode() !== target) return;
+      const queued = queuedGo;
       endTransition();
+      queuedGo = queued;
       range.set([target]);
-      requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
         flowScroll?.scrollTo({
           y: atEnd
             ? Math.max(0, headHeight() + (blocks.get(target)?.height ?? 0) - room().height)
             : headOffsetFor(target),
           animated: false,
-        }),
-      );
+        });
+        runQueuedGo(target);
+      });
     }, 5000);
     want(target);
     if (target < lastEpisode()) want(target + 1);
@@ -282,7 +297,10 @@ export function ReaderPage(props: {
         transitioning = false;
         pendingNextFlow = null;
         pendingPrevFlow = null;
-        if (episode() !== target) return;
+        if (episode() !== target) {
+          queuedGo = null;
+          return;
+        }
         // Stop the flowing scroll where it was headed before the old episode is let go:
         // left running, it carries on to that offset in the new, shorter column and
         // lands past the episode's head, in the middle of the body.
@@ -291,7 +309,10 @@ export function ReaderPage(props: {
         // Same place on the paper, now that the old episode is gone. The offset is
         // worked out now, from the band this episode actually has.
         requestAnimationFrame(() =>
-          requestAnimationFrame(() => flowScroll?.scrollTo({ y: finalOffset(), animated: false })),
+          requestAnimationFrame(() => {
+            flowScroll?.scrollTo({ y: finalOffset(), animated: false });
+            runQueuedGo(target);
+          }),
         );
       }, 700);
     };

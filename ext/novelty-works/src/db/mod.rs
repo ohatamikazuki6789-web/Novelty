@@ -1,4 +1,4 @@
-//! SQLite persistence (schema v20, compatible with the Flutter Drift database).
+//! SQLite persistence (schema v21, compatible with the Flutter Drift database).
 //!
 //! Queries are typed at compile time by Reylo (`reylo::sql` modules) against the
 //! schema in `reylo/schema.sql` and executed on sqlx's SQLite driver.
@@ -146,7 +146,7 @@ pub(crate) async fn set_user_version(pool: &SqlitePool, version: i64) -> Result<
     .map_err(|e| e.to_string())
 }
 
-/// Migrates an open pool to v20 (writing a migration error report on failure)
+/// Migrates an open pool to the current schema (writing a migration error report on failure)
 /// and ensures the app-owned tables exist.
 pub(crate) async fn migrate_and_ensure(
     pool: &SqlitePool,
@@ -191,7 +191,7 @@ pub(crate) async fn migrate_and_ensure(
 }
 
 /// Opens (or reopens) the app database, migrating the legacy Flutter database
-/// and older schemas up to v20.
+/// and older schemas up to the current one.
 /// # Errors
 /// Returns an error message when the operation fails.
 pub async fn open_default() -> Result<(), String> {
@@ -324,7 +324,7 @@ mod db_tests {
             .await
             .unwrap();
         sqlx::raw_sql(SCHEMA).execute(&pool).await.unwrap();
-        set_user_version(&pool, 20).await.unwrap();
+        set_user_version(&pool, CURRENT_SCHEMA_VERSION).await.unwrap();
         install_pool(pool.clone());
         pool
     }
@@ -397,7 +397,7 @@ mod db_tests {
     }
 
     #[tokio::test]
-    async fn v19_database_migrates_to_v20_keeping_rows() {
+    async fn v19_database_migrates_to_v21_keeping_rows() {
         let dir = std::env::temp_dir().join(format!("novelty_v19_{}.db", std::process::id()));
         let _ = std::fs::remove_file(&dir);
         let options = SqliteConnectOptions::new()
@@ -431,13 +431,15 @@ PRAGMA user_version = 19;
         .await
         .unwrap();
         migrate_and_ensure(&pool, &dir).await.unwrap();
-        assert_eq!(user_version(&pool).await.unwrap(), 20);
+        assert_eq!(user_version(&pool).await.unwrap(), CURRENT_SCHEMA_VERSION);
+        assert_eq!(CURRENT_SCHEMA_VERSION, 21);
         let columns =
             sqlx::query_scalar::<_, String>("SELECT name FROM pragma_table_info('novels')")
                 .fetch_all(&pool)
                 .await
                 .unwrap_or_default();
         assert!(!columns.iter().any(|c| c == "general_firstup"));
+        assert!(columns.iter().any(|c| c == "total_chars"));
         let title: String = sqlx::query_scalar("SELECT title FROM novels WHERE work_id = 'n1'")
             .fetch_one(&pool)
             .await

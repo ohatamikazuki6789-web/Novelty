@@ -76,9 +76,6 @@ interface Kept {
   saveAll?: (...work: Id) => object;
   /** `null` for those of the app: the text is had from the network, set and drawn. */
   open?: ((...of: [...Id, episode: number]) => Answer) | null;
-  /** The newer version of the app that a channel has; nothing is newer when left out. */
-  newer?: (channel: string | undefined) => Answer;
-  install?: () => Answer;
 }
 
 const start = (
@@ -166,12 +163,6 @@ const start = (
             "Reader.extent": { width: 100, height: 100, pages: 1 },
           }
         : {},
-      "nsh/updater": {
-        checkForUpdate: async (options?: { channel: string }) =>
-          (await kept.newer?.(options?.channel)) ?? null,
-        downloadUpdate: async () => undefined,
-        installAndRestart: async () => kept.install?.(),
-      },
     },
   });
 };
@@ -926,59 +917,13 @@ test("what was done of something that failed is shown, and what was saved behind
   expect(app.count("role:button[/、保存済み$/]")).toBe(3);
 });
 
-test("a newer version is offered at a start, once, and again when it is asked for", async () => {
-  const asked: unknown[] = [];
-  let installed = 0;
-  const kept: Kept = {
-    newer: async (channel) => {
-      asked.push(channel);
-      return { version: "9.0.0", url: "https://example.com", canInstall: true, shell: false };
-    },
-    install: async () => {
-      installed += 1;
-    },
-  };
-  const app = await start(kept, 1600, null, {});
-  expect(app.texts()).toContain("バージョン9.0.0に更新しますか？");
-  await app.press("role:button[キャンセル]");
-  await app.wait(400);
-  const settings = JSON.parse(app.storage().settings) as Partial<Settings>;
-
-  const again = await start(kept, 1600, null, { ...settings, isPreview: true });
-  expect(again.texts()).not.toContain("バージョン9.0.0に更新しますか？");
-  await again.press("role:tab[もっと]");
-  await again.press("text:アプリについて");
-  await again.press("text:更新を確認");
-  await again.press("role:button[更新]");
-  await again.wait(400);
-  expect(installed).toBe(1);
-  expect(asked).toEqual([undefined, "preview", "preview"]);
-});
-
-test("a start tells nothing of a check that failed, and asks nobody while offline", async () => {
-  let asked = 0;
-  let why = "HTTP 503";
-  const kept: Kept = {
-    newer: async () => {
-      asked += 1;
-      throw new Error(why);
-    },
-  };
-  const app = await start(kept, 1600, null, {});
-  expect(app.texts()).not.toContain("更新できませんでした");
+test("the fork never looks for the official app's updates", async () => {
+  const app = await start({}, 1600, null, {});
+  expect(app.texts().join()).not.toContain("に更新しますか？");
   await app.press("role:tab[もっと]");
   await app.press("text:アプリについて");
-  await app.press("text:更新を確認");
-  await app.wait(400);
-  expect(app.texts().join()).toContain("HTTP 503");
-  await app.press("role:button[OK]");
-  await app.wait(400);
-  why = "latest.json: HTTP 404"; // The latest release is from before there were manifests.
-  await app.press("text:更新を確認");
-  await app.wait(400);
-  expect(app.texts()).toContain("お使いのバージョンは最新です");
-  await start(kept, 1600, null, { isOfflineMode: true });
-  expect(asked).toBe(3);
+  expect(app.texts()).not.toContain("更新を確認");
+  expect(app.texts()).not.toContain("プレリリース版も受け取る");
 });
 
 test("saving every episode tells how far it is, and of those the site did not give", async () => {

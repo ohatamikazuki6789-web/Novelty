@@ -139,7 +139,7 @@ export const stats = (): Promise<Stats> => Works.stats();
 function backupName(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v20.db`;
+  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v21.db`;
 }
 /** Where the copy is; null when the user saved none. */
 export const backUp = async (): Promise<string | null> =>

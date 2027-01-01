@@ -23,12 +23,5 @@
       "path": "ext/novelty-ui"
     }
   },
-  "theme": "theme.json",
-  "updater": {
-    "github": "L4Ph/Novelty",
-    "publicKey": "fFc2l/rVBbbkMgCT6vd3JLbw+ImE/m13OYFBmmb19lc=",
-    "channels": {
-      "preview": "https://raw.githubusercontent.com/L4Ph/Novelty/main/updates/latest.json"
-    }
-  }
+  "theme": "theme.json"
 }
