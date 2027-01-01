@@ -574,6 +574,7 @@ impl Shelf {
         // text, or not at all. Either way the other host is asked, and only
         // when both fail is the first error the one reported.
         let html = if key.0 == Source::Hameln
+            && address.starts_with("https://syosetu.org/")
             && first.as_ref().map_or(true, |html| !html.contains("honbun"))
         {
             let other = address.replacen("https://syosetu.org", "https://h.syosetu.org", 1);

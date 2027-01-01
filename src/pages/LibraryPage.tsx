@@ -342,6 +342,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
                 <Button
                   label="移動先を選ぶ"
                   variant="secondary"
+                  disabled={selected().size === 0}
                   onPress={() => moveOpen.set(true)}
                 />
                 <Button
