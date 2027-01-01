@@ -140,21 +140,31 @@ export const uniqueWorks = (novels: Novel[]): Novel[] => [
  * How many episodes are unread, wherever it is told. Counted by the episodes
  * there are, not by their numbers: numbers may skip. The database counts it
  * for a list; where the contents are at hand they are counted here, with the
- * entries not yet had standing for the rest. A short story is one.
+ * part of them at hand the count is not known and null is told. A short
+ * story is one.
  */
 export const unreadCount = (
   novel: Novel,
   lastEpisodeId = novel.lastEpisodeId,
   indexes?: readonly number[],
-): number => {
-  const total = novel.generalAllNo || 1;
+): number | null => {
+  // One rule, the same as the unread_count in queries.rs. Null is
+  // "not known": no total told, or only part of the contents at hand,
+  // where the rest cannot be told to stand after the place read to.
+  if (novel.novelType === 2)
+    return lastEpisodeId === null || lastEpisodeId === undefined || lastEpisodeId < 1 ? 1 : 0;
+  const total = novel.generalAllNo ?? 0;
+  if (total <= 0) return null;
   if (lastEpisodeId === null || lastEpisodeId === undefined) return total;
   if (indexes !== undefined) {
     const known = new Set(indexes);
-    const after = [...known].filter((index) => index > lastEpisodeId).length;
-    return after + Math.max(0, total - known.size);
+    if (known.size === 0) return Math.max(0, total - lastEpisodeId);
+    if (known.size < total) return null;
+    return [...known].filter((index) => index > lastEpisodeId).length;
   }
   if (novel.unreadCount !== null && novel.unreadCount !== undefined) return novel.unreadCount;
+  // The database told nothing (a work only seen in a list): the numbers
+  // are all there is, as when none of the contents stands saved.
   return Math.max(0, total - lastEpisodeId);
 };
 

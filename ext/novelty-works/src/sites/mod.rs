@@ -299,7 +299,23 @@ fn hameln_listed(page: i32, text: &str, ranking: bool) -> Result<Listed, String>
     if ranking && text.contains("位") {
         return Err("ランキングの一覧を読み取れませんでした（0件）".to_owned());
     }
-    if !ranking && (text.contains("(0件)") || text.contains("（0件）")) {
+    // A search that found nothing says so in one of these ways; the count
+    // form "(148345件)" seen on the site makes "(0件)" the likely one, the
+    // rest are the usual wordings, so a true zero is not read as a failure.
+    if !ranking
+        && [
+            "(0件)",
+            "（0件）",
+            "0件の作品",
+            "該当する作品はありません",
+            "該当する作品がありません",
+            "作品が見つかりません",
+            "検索結果はありません",
+            "見つかりませんでした",
+        ]
+        .iter()
+        .any(|phrase| text.contains(phrase))
+    {
         return Ok(found);
     }
     if text.contains("ランキング") || text.contains("検索") {

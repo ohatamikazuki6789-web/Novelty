@@ -606,11 +606,16 @@ export function DetailPage(props: {
               {ready() && !isShort() ? (
                 <View>
                   <SectionHeader title="目次">
-                    {unread() > 0 ? (
+                    <If when={unread() === null}>
+                      <Txt kind="small" tone="muted">
+                        未読数は不明です
+                      </Txt>
+                    </If>
+                    <If when={(unread() ?? 0) > 0}>
                       <Txt kind="small" tone="accent" strong>
                         {`未読 ${unread()}話`}
                       </Txt>
-                    ) : null}
+                    </If>
                     {placeIsFar() ? (
                       <Button
                         label={arriving() ? "読み込み中…" : "続きの話へ"}

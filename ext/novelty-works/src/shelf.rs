@@ -570,9 +570,7 @@ impl Shelf {
         // that adds nothing does not end it while another is still unhad.
         loop {
             let work = self.work(key).await?;
-            if work.episodes.iter().any(|meta| meta.index >= up_to)
-                && work.episodes.iter().any(|meta| meta.index == up_to)
-            {
+            if work.episodes.iter().any(|meta| meta.index == up_to) {
                 return Ok(());
             }
             let total = work
@@ -606,6 +604,7 @@ impl Shelf {
         // it has a hundred and one. A part that adds nothing is had, and the
         // next unhad one is asked for while any remains.
         let mut retried = false;
+        let mut empty_retried: HashSet<i32> = HashSet::new();
         loop {
             let work = self.work(key).await?;
             let had: HashSet<i32> = self
@@ -627,9 +626,49 @@ impl Shelf {
                 self.part(key, 1).await?;
                 continue;
             };
+            let before = work.episodes.len();
             self.part(key, part).await?;
+            // A part that is not the last and brought nothing, with none of
+            // its entries standing either, was an empty page, not the end:
+            // ask once more, then say so instead of saving short quietly.
+            let after = self.work(key).await?;
+            let stands = after
+                .episodes
+                .iter()
+                .any(|meta| part_of(key.0, meta.index) == part);
+            if part < parts_of(key.0, total)
+                && after.episodes.len() == before
+                && !stands
+                && after.episodes.len() < usize::try_from(total.max(0)).unwrap_or(0)
+                && empty_retried.insert(part)
+            {
+                self.part(key, part).await?;
+                let again = self.work(key).await?;
+                if again.episodes.len() == before
+                    && !again
+                        .episodes
+                        .iter()
+                        .any(|meta| part_of(key.0, meta.index) == part)
+                {
+                    return Err(format!(
+                        "目次の一部を読み込めませんでした（{} / {}話）。時間をおいてもう一度お試しください",
+                        again.episodes.len(),
+                        total
+                    ));
+                }
+            }
         }
-        Ok(episode_indexes(&self.work(key).await?.episodes))
+        let indexes = episode_indexes(&self.work(key).await?.episodes);
+        // Saving every episode means every one: short of the total is a
+        // failure told plainly, never a quiet success.
+        if total > 0 && indexes.len() < usize::try_from(total).unwrap_or(usize::MAX) {
+            return Err(format!(
+                "目次をすべて読み込めませんでした（{} / {}話）。時間をおいてもう一度お試しください",
+                indexes.len(),
+                total
+            ));
+        }
+        Ok(indexes)
     }
 
     // ------------------------------------------------------------------ texts

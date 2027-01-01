@@ -101,6 +101,16 @@ export function EpisodeSheet(props: {
    * head is taller: the work's title and writer stand there too.
    */
   head?: () => JSX.Element;
+  /**
+   * Room after the last line, more than the bottom bar is tall, so the
+   * bars can stay showing and the last line still scrolls clear of the
+   * bottom one. Horizontal text only: vertical columns are set to the
+   * room's height and paged by it, and room in the scroll direction
+   * there would move every page break and the place read to.
+   */
+  tail?: number;
+  /** Room before the head for the top bar, likewise horizontal only. */
+  headRoom?: number;
 }) {
   const width = () => props.room().width;
   const height = () => props.room().height;
@@ -137,11 +147,19 @@ export function EpisodeSheet(props: {
   /** Room the head takes at the top of the scroll: fixed, so the scroll's length is known. */
   const headHeight = () =>
     !props.flow && !vertical() && props.head
-      ? space.xl * 7 + space.sm + space.md + (props.episode === 1 ? space.xl * 6 : 0)
+      ? (props.headRoom ?? 0) +
+        space.xl * 7 +
+        space.sm +
+        space.md +
+        (props.episode === 1 ? space.xl * 6 : 0)
       : 0;
+  const tailRoom = () => (vertical() ? 0 : Math.max(FLOW_TAIL, props.tail ?? 0));
   const bodyLength = () => {
     if (paged()) return pages() * screen();
-    return Math.max(screen(), (vertical() ? (extent()?.width ?? 0) : (extent()?.height ?? 0)) + 32);
+    return (
+      Math.max(screen(), (vertical() ? (extent()?.width ?? 0) : (extent()?.height ?? 0)) + 32) +
+      (props.flow ? 0 : tailRoom())
+    );
   };
   const textLength = () => bodyLength() + headHeight();
   const room = () => textLength() - screen();
@@ -216,7 +234,7 @@ export function EpisodeSheet(props: {
   );
 
   return (
-    <View style={props.flow ? { height: textLength() + FLOW_TAIL } : flex1}>
+    <View style={props.flow ? { height: textLength() + tailRoom() } : flex1}>
       <If when={props.sheet === "coming"}>
         <View style={middle}>
           <Loading label="本文を読み込み中…" />
@@ -298,6 +316,7 @@ export function EpisodeSheet(props: {
                 >
                   <If when={headHeight() > 0}>
                     <View style={{ height: headHeight(), overflow: "hidden" }}>
+                      <View style={{ height: props.headRoom ?? 0 }} />
                       {props.head?.()}
                     </View>
                   </If>

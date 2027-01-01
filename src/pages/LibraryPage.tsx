@@ -96,28 +96,64 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   // twenty, and one added later is judged again when it appears.
   const refreshing = new Set<string>();
   const refreshedKeys = new Set<string>();
+  /** Failures wait longer each time: a site turning us away is not asked again at once. */
+  const failures = new Map<string, { count: number; until: number }>();
+  const refreshTick = signal(0);
+  const bumpRefresh = () => refreshTick.set(refreshTick() + 1);
+  const runRefresh = async (stale: data.Novel[]) => {
+    // One at a time for each site, with a breath between: five at once
+    // against one site is how a rate limit is earned. Sites go in
+    // parallel with each other, no more than that.
+    const bySite = new Map<string, data.Novel[]>();
+    for (const n of stale) bySite.set(n.source, [...(bySite.get(n.source) ?? []), n]);
+    await Promise.all(
+      [...bySite.values()].map(async (works) => {
+        for (const n of works) {
+          try {
+            await refreshWork(n);
+            refreshedKeys.add(keyOf(n));
+            failures.delete(keyOf(n));
+          } catch {
+            const count = (failures.get(keyOf(n))?.count ?? 0) + 1;
+            const wait = Math.min(30 * 60_000, 30_000 * 2 ** (count - 1));
+            failures.set(keyOf(n), { count, until: Date.now() + wait });
+            setTimeout(bumpRefresh, wait);
+          } finally {
+            refreshing.delete(keyOf(n));
+          }
+          await new Promise((resolve) => {
+            setTimeout(resolve, 400);
+          });
+        }
+      }),
+    );
+  };
   effect(() => {
+    refreshTick();
     if (!props.active || settings().isOfflineMode) return;
+    const now = Date.now();
     const stale = libraryWorks().filter(
       (n) =>
         (!n.novelUpdatedAt || !n.generalAllNo) &&
-        !refreshing.has(`${n.source}:${n.workId}`) &&
-        !refreshedKeys.has(`${n.source}:${n.workId}`),
+        !refreshing.has(keyOf(n)) &&
+        !refreshedKeys.has(keyOf(n)) &&
+        (failures.get(keyOf(n))?.until ?? 0) <= now,
     );
     if (stale.length === 0) return;
-    for (const n of stale) refreshing.add(`${n.source}:${n.workId}`);
-    void (async () => {
-      for (let at = 0; at < stale.length; at += 5) {
-        await Promise.all(
-          stale.slice(at, at + 5).map((n) => refreshWork(n).catch(() => undefined)),
-        );
-      }
-      for (const n of stale) {
-        refreshing.delete(`${n.source}:${n.workId}`);
-        refreshedKeys.add(`${n.source}:${n.workId}`);
-      }
-    })();
+    for (const n of stale) refreshing.add(keyOf(n));
+    void runRefresh(stale);
   });
+  /** By hand: forget what was done and what failed, and ask again. */
+  const refreshStale = () => {
+    if (settings().isOfflineMode) {
+      toast("オフラインモードでは更新できません");
+      return;
+    }
+    refreshedKeys.clear();
+    failures.clear();
+    bumpRefresh();
+    toast("作品情報を更新しています");
+  };
 
   /** The works of the site tab now open: folder counts are counted inside it. */
   const inTab = computed(() =>
@@ -232,12 +268,17 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
 
   const entry = (novel: data.Novel) => {
     const unread = () => data.unreadCount(novel);
+    const unreadLabel = () => {
+      const count = unread();
+      if (count === null) return "未読 不明";
+      return count > 0 ? `未読 ${count.toLocaleString()}話` : undefined;
+    };
     const folders = libraryFolders();
     return (
       <NovelTile
         novel={novel}
         place="library"
-        unread={unread() > 0 ? `未読 ${unread().toLocaleString()}話` : undefined}
+        unread={unreadLabel()}
         done={unread() === 0 && (novel.lastEpisodeId ?? 0) > 0}
         meta={[data.serialLabel(novel), data.updatedLabel(novel)].filter(Boolean).join(" ・ ")}
         onPress={selecting() ? () => toggleSelected(novel) : undefined}
@@ -350,6 +391,9 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
                 {folderChip("none", "未分類")}
               </View>
             </Scroll>
+            <View style={chipRow}>
+              <Button label="作品情報を更新" variant="text" onPress={refreshStale} />
+            </View>
             <If when={selecting()}>
               <View style={chipRow}>
                 <Txt strong>{`${selected().size}件選択中`}</Txt>

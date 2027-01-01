@@ -481,6 +481,39 @@ mod db_tests {
 
         let history: Value = serde_json::from_str(&queries::history().await.unwrap()).unwrap();
         assert_eq!(history[0]["workId"], "n1234ab");
+        // Unread, the same cases as unreadCount in catalog.ts: the whole
+        // contents stands and the last of it is read, so none is unread.
+        assert_eq!(library[0]["unreadCount"], 0);
+        // Part of the contents, not from the head: unknown, not counted up.
+        queries::upsert_novel(r#"{"source":"narou","workId":"n2","title":"U","generalAllNo":10}"#)
+            .await
+            .unwrap();
+        queries::add_library("narou", "n2").await.unwrap();
+        queries::add_history("narou", "n2", 3).await.unwrap();
+        let library: Value = serde_json::from_str(&queries::library().await.unwrap()).unwrap();
+        let partial = library
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["workId"] == "n2")
+            .unwrap();
+        // None of the contents: the numbers are all there is.
+        assert_eq!(partial["unreadCount"], 7);
+        queries::set_toc(
+            "narou",
+            "n2",
+            r#"[{"index":101},{"index":102},{"index":103}]"#,
+        )
+        .await
+        .unwrap();
+        let library: Value = serde_json::from_str(&queries::library().await.unwrap()).unwrap();
+        let partial = library
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["workId"] == "n2")
+            .unwrap();
+        assert_eq!(partial["unreadCount"], Value::Null);
 
         let downloads: Value =
             serde_json::from_str(&queries::download_summaries(1).await.unwrap()).unwrap();

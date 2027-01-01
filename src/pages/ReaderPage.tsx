@@ -51,6 +51,7 @@ import {
   nav,
   openEpisode,
   recordReading,
+  refreshWork,
   removeFromLibrary,
   settings,
   titleKey,
@@ -142,16 +143,26 @@ export function ReaderPage(props: {
    * the site's and may skip, the total is how many entries there are, and a
    * place is where an entry stands among them.
    */
-  const totalEpisodes = () => novel()?.generalAllNo ?? work()?.episodes.length ?? 0;
+  // Never told backwards ("3 / 2話"): entries at hand outnumbering the
+  // total told means the total is old, and the entries are the truth.
+  const totalEpisodes = () => Math.max(novel()?.generalAllNo ?? 0, work()?.episodes.length ?? 0);
   const placeOf = (index: number) => {
     const at = (work()?.episodes ?? []).findIndex((e) => e.index === index);
-    return at >= 0 ? at + 1 : index;
+    return at >= 0 ? at + 1 : Math.min(index, totalEpisodes() || index);
   };
   /** The greatest number there is, for the row that is swiped along numbers. */
   const lastEpisode = () => Math.max(episode(), work()?.episodes.at(-1)?.index ?? 0);
   /** The contents at hand are not the whole of them yet. */
   const contentsShort = () =>
     totalEpisodes() > 0 && (work()?.episodes.length ?? 0) < totalEpisodes();
+  let refreshedAt = -1;
+  effect(() => {
+    const known = work()?.episodes.length ?? 0;
+    const told = novel()?.generalAllNo ?? 0;
+    if (known <= told || settings().isOfflineMode || refreshedAt === known) return;
+    refreshedAt = known;
+    void untracked(() => refreshWork(props)).catch(() => undefined);
+  });
   const titleOf = (index: number) => {
     const n = novel();
     if (n?.novelType === 2) return n.title ?? props.workId;
@@ -215,13 +226,37 @@ export function ReaderPage(props: {
   // A neighbor not in the contents at hand is not invented by adding one:
   // the next part of the contents is asked for, and then it is decided.
   let askedAt = -1;
+  const contentsState = signal<"idle" | "loading" | "failed">("idle");
+  const loadContents = async () => {
+    if (contentsState() === "loading") return;
+    contentsState.set("loading");
+    try {
+      await moreContents(props);
+      contentsState.set("idle");
+    } catch {
+      // Not silent, and not stuck: the button below asks again.
+      askedAt = -1;
+      contentsState.set("failed");
+      announce("目次の続きを読み込めませんでした");
+    }
+  };
   effect(() => {
     const known = work()?.episodes.length ?? 0;
     if (!contentsShort() || settings().isOfflineMode) return;
-    if (neighbor(episode(), 1) !== null && neighbor(episode(), -1) !== null) return;
-    if (askedAt === known) return;
+    // Only when the way on (or back, truly missing) is not at hand:
+    // reading the first episode must not chain-fetch the whole contents
+    // just because there is no episode before it.
+    const indexes = (work()?.episodes ?? []).map((e) => e.index);
+    const nextMissing = neighbor(episode(), 1) === null;
+    const prevMissing =
+      neighbor(episode(), -1) === null &&
+      episode() > 1 &&
+      indexes.length > 0 &&
+      Math.min(...indexes) === episode();
+    if (!nextMissing && !prevMissing) return;
+    if (askedAt === known || contentsState() === "failed") return;
     askedAt = known;
-    void untracked(() => moreContents(props)).catch(() => undefined);
+    void untracked(loadContents);
   });
   const move = (delta: 1 | -1) => {
     const target = neighbor(episode(), delta);
@@ -402,9 +437,14 @@ export function ReaderPage(props: {
   /** The measured height of the top bar: an episode arrived at starts below it, not under it. */
   const barHeight = signal(0);
   const clearance = () => barHeight() || tops().most + space.md * 2 + space.xl + space.md;
-  /** Scroll offset that puts an episode's head (color band and title) just below the top bar. */
-  const headOffsetFor = (index: number) =>
-    Math.max(0, (index > 1 ? bandHeight() : 0) - clearance());
+  /** The measured height of the bottom bar, and the room left after the last line:
+   * more than the bar, so with the bars left showing the last line still
+   * scrolls clear of it. The room is paper-colored, never a white band. */
+  const bottomBarHeight = signal(0);
+  const tailClearance = () => (bottomBarHeight() || insets().bottom + space.xl * 3) + space.xl;
+  /** Scroll offset that puts an episode's head (color band and title) just below the top bar.
+   * The column starts with clearance() of room for the top bar, so it is added back. */
+  const headOffsetFor = (index: number) => (index > 1 ? bandHeight() : 0);
   /** How far the whole column (body and edge band together) is pulled, with resistance. */
   const pullStretch = signal(0);
   const blocks = new Map<number, { height: number }>();
@@ -798,6 +838,7 @@ export function ReaderPage(props: {
                 if (bounds.size.height !== headHeight()) headHeight.set(bounds.size.height);
               }}
             >
+              <View style={{ height: clearance() }} />
               <If when={(range()[0] ?? 1) > 1}>
                 <View
                   style={[episodeBand(), readerGround(paperBg())]}
@@ -847,6 +888,7 @@ export function ReaderPage(props: {
                     control={(control) => controls.set(index(), control)}
                     footer={footer}
                     flow
+                    tail={tailClearance()}
                   />
                   <If when={neighbor(index(), 1) !== null}>
                     <View style={[episodeBand(), readerGround(paperBg())]}>
@@ -918,6 +960,8 @@ export function ReaderPage(props: {
                 onTap={tap}
                 control={(control) => controls.set(index, control)}
                 footer={footer}
+                tail={tailClearance()}
+                headRoom={clearance()}
                 head={() => episodeHead(index)}
               />
             )}
@@ -1000,6 +1044,9 @@ export function ReaderPage(props: {
                 transitionTimingFunction: "ease-out",
               },
             ]}
+            onLayout={({ bounds }) => {
+              if (bounds.size.height !== bottomBarHeight()) bottomBarHeight.set(bounds.size.height);
+            }}
             accessibilityElementsHidden={!bar()}
             importantForAccessibility={bar() ? "auto" : "no-hide-descendants"}
           >
@@ -1024,6 +1071,30 @@ export function ReaderPage(props: {
                 </View>
               </View>
             </Inset>
+          </View>
+        </If>
+        <If when={contentsState() !== "idle" && !toc()}>
+          <View
+            style={{
+              position: "absolute",
+              left: space.lg,
+              right: space.lg,
+              bottom: tailClearance(),
+              alignItems: "center",
+            }}
+          >
+            <Button
+              label={
+                contentsState() === "loading"
+                  ? "目次の続きを読み込み中…"
+                  : "目次の続きを読み込む（再試行）"
+              }
+              variant="secondary"
+              onPaper
+              tone={inkTone()}
+              disabled={contentsState() === "loading"}
+              onPress={() => void loadContents()}
+            />
           </View>
         </If>
         <If when={toc()}>
