@@ -1,4 +1,4 @@
-import { computed, effect, signal } from "nsh";
+import { cleanup, computed, effect, signal } from "nsh";
 import {
   Button,
   confirmAction,
@@ -98,32 +98,57 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const refreshedKeys = new Set<string>();
   /** Failures wait longer each time: a site turning us away is not asked again at once. */
   const failures = new Map<string, { count: number; until: number }>();
+  /** The waits set for failures, so none outlives the page or a hand refresh. */
+  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
+  const clearRetryTimers = () => {
+    for (const timer of retryTimers) clearTimeout(timer);
+    retryTimers.clear();
+  };
+  cleanup(clearRetryTimers);
   const refreshTick = signal(0);
   const bumpRefresh = () => refreshTick.set(refreshTick() + 1);
+  /**
+   * One chain for each site, shared by every batch: a batch that starts
+   * while another is still going waits its turn for that site instead of
+   * asking alongside it. Sites go in parallel with each other, no more.
+   */
+  const siteChains = new Map<string, Promise<void>>();
   const runRefresh = async (stale: data.Novel[]) => {
     // One at a time for each site, with a breath between: five at once
-    // against one site is how a rate limit is earned. Sites go in
-    // parallel with each other, no more than that.
+    // against one site is how a rate limit is earned.
     const bySite = new Map<string, data.Novel[]>();
     for (const n of stale) bySite.set(n.source, [...(bySite.get(n.source) ?? []), n]);
     await Promise.all(
-      [...bySite.values()].map(async (works) => {
-        for (const n of works) {
-          try {
-            await refreshWork(n);
-            refreshedKeys.add(keyOf(n));
-            failures.delete(keyOf(n));
-          } catch {
-            const count = (failures.get(keyOf(n))?.count ?? 0) + 1;
-            const wait = Math.min(30 * 60_000, 30_000 * 2 ** (count - 1));
-            failures.set(keyOf(n), { count, until: Date.now() + wait });
-            setTimeout(bumpRefresh, wait);
-          } finally {
-            refreshing.delete(keyOf(n));
+      [...bySite.entries()].map(async ([source, works]) => {
+        const run = async () => {
+          for (const n of works) {
+            try {
+              await refreshWork(n);
+              refreshedKeys.add(keyOf(n));
+              failures.delete(keyOf(n));
+            } catch {
+              const count = (failures.get(keyOf(n))?.count ?? 0) + 1;
+              const wait = Math.min(30 * 60_000, 30_000 * 2 ** (count - 1));
+              failures.set(keyOf(n), { count, until: Date.now() + wait });
+              const timer = setTimeout(() => {
+                retryTimers.delete(timer);
+                bumpRefresh();
+              }, wait);
+              retryTimers.add(timer);
+            } finally {
+              refreshing.delete(keyOf(n));
+            }
+            await new Promise((resolve) => {
+              setTimeout(resolve, 400);
+            });
           }
-          await new Promise((resolve) => {
-            setTimeout(resolve, 400);
-          });
+        };
+        const chained = (siteChains.get(source) ?? Promise.resolve()).then(run, run);
+        siteChains.set(source, chained);
+        try {
+          await chained;
+        } finally {
+          if (siteChains.get(source) === chained) siteChains.delete(source);
         }
       }),
     );
@@ -151,6 +176,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     }
     refreshedKeys.clear();
     failures.clear();
+    clearRetryTimers();
     bumpRefresh();
     toast("作品情報を更新しています");
   };

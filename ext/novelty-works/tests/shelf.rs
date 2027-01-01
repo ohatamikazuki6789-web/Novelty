@@ -1,6 +1,7 @@
 //! What is asked of the sites, and what is not asked twice.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use futures_util::future::{FutureExt, LocalBoxFuture, join};
@@ -8,7 +9,23 @@ use novelty_works::db::queries;
 use novelty_works::shelf::{Key, OFFLINE, Outside, Shelf};
 use novelty_works::types::{RankingInput, Source};
 
-const TOC: &str = r#"<div class="p-eplist__sublist"><a href="/n1/1/" class="p-eplist__subtitle">始まり</a><div class="p-eplist__update">2026/01/01 00:00</div></div>"#;
+/// A part of the contents, as the site gives it: a hundred entries to a
+/// part, and the work has a hundred and fifty of them.
+fn toc(first: i32, last: i32) -> String {
+    let mut page = String::new();
+    for index in first..=last {
+        let title = if index == 1 {
+            "始まり".to_owned()
+        } else {
+            format!("第{index}話")
+        };
+        let _ = write!(
+            page,
+            r#"<div class="p-eplist__sublist"><a href="/n1/{index}/" class="p-eplist__subtitle">{title}</a><div class="p-eplist__update">2026/01/01 00:00</div></div>"#
+        );
+    }
+    page
+}
 
 /// A site that notes what it is asked, and does what is put off when it is told to.
 #[derive(Clone, Default)]
@@ -62,8 +79,11 @@ fn answer(address: &str) -> String {
         return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","general_all_no":150}]"#
             .to_owned();
     }
+    if address.contains("?p=2") {
+        return toc(101, 150);
+    }
     if address.ends_with("/n1/") || address.contains("?p=") {
-        return TOC.to_owned();
+        return toc(1, 100);
     }
     r#"<div class="p-novel__text"><p>本文<ruby>漢字<rt>かんじ</rt></ruby></p></div>"#.to_owned()
 }
@@ -100,7 +120,7 @@ async fn a_work_is_asked_for_once_and_kept() {
     shelf.refresh(&key).await.unwrap();
     assert_eq!(site.asked(), ["list", ""]);
     let started = shelf.work(&key).await.unwrap();
-    assert_eq!((started.episodes[0].index, started.missing), (1, Some(2)));
+    assert_eq!((started.episodes[0].index, started.missing), (1, Some(101)));
 
     // Looked ahead, an episode is at hand and not saved; read, it is saved without being asked for.
     shelf.ahead(&key, 1).await;
@@ -165,11 +185,19 @@ async fn a_work_is_asked_for_once_and_kept() {
         }
     };
     assert!(!shelf.save_all(&key, stop_at_three).await.unwrap());
-    assert_eq!(*told.borrow(), [Some(0), Some(1), Some(2), Some(3), None]);
+    // Told at the start, told again once the work itself has been asked
+    // for and its total stands confirmed, then as each episode is saved.
+    assert_eq!(
+        *told.borrow(),
+        [Some(0), Some(0), Some(1), Some(2), Some(3), None]
+    );
     assert!(shelf.saving().is_empty());
 
-    // One that fails stays, with why, until it is tried again.
+    // One that fails stays, with why, until it is tried again. Saving
+    // every episode asks the work itself first, so a site that does not
+    // answer fails the run before it saves short and calls it done.
     *site.down.borrow_mut() = true;
     assert!(shelf.save_all(&key, || ()).await.is_err());
-    assert!(shelf.saving()[0].error.is_some());
+    let error = shelf.saving()[0].error.clone().unwrap();
+    assert!(error.contains("保存できませんでした"), "{error}");
 }

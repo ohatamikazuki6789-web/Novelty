@@ -359,7 +359,10 @@ export function ReaderPage(props: {
       requestAnimationFrame(() => {
         flowScroll?.scrollTo({
           y: atEnd
-            ? Math.max(0, headHeight() + (blocks.get(target)?.height ?? 0) - room().height)
+            ? Math.max(
+                0,
+                headerHeightFor(target) + (blocks.get(target)?.height ?? 0) - room().height,
+              )
             : headOffsetFor(target),
           animated: false,
         });
@@ -401,7 +404,10 @@ export function ReaderPage(props: {
     };
     if (!atEnd) {
       // Next: join it below and flow across the band to its head, clear of the top bar.
-      const targetY = Math.max(0, headHeight() + (blocks.get(from)?.height ?? 0) - clearance());
+      const targetY = Math.max(
+        0,
+        headerHeightFor(from) + (blocks.get(from)?.height ?? 0) - clearance(),
+      );
       range.set([from, target]);
       const flowOn = () => {
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: targetY, animated: true }));
@@ -415,8 +421,10 @@ export function ReaderPage(props: {
       prepending = target;
       pendingPrevFlow = () => {
         const height = blocks.get(target)?.height ?? 0;
-        const head = target > 1 ? headHeight() : 0;
-        const endY = Math.max(0, head + height - room().height);
+        // The column still starts with the top bar's room, first episode
+        // or not: only the way-back band is missing there. Leaving the
+        // room out stops the flow that much above the episode's end.
+        const endY = Math.max(0, headerHeightFor(target) + height - room().height);
         requestAnimationFrame(() => flowScroll?.scrollTo({ y: endY, animated: true }));
         settle(endY, () => endY);
       };
@@ -427,8 +435,6 @@ export function ReaderPage(props: {
   let pendingPrevFlow: (() => void) | null = null;
   let pendingNextFlow: (() => void) | null = null;
   const range = signal<number[]>([props.episode]);
-  /** The measured height of the way-back band: its content is taller than a fixed room. */
-  const headHeight = signal(FLOW_HEAD);
   /**
    * The band's own height, kept while it is not shown (the first episode has none): where an
    * episode landed on starts depends on the band it will have, not the one on screen now.
@@ -437,6 +443,12 @@ export function ReaderPage(props: {
   /** The measured height of the top bar: an episode arrived at starts below it, not under it. */
   const barHeight = signal(0);
   const clearance = () => barHeight() || tops().most + space.md * 2 + space.xl + space.md;
+  /**
+   * Where the first episode in the column stands: the top bar's room, and
+   * the way-back band over it when there is an episode before. The two are
+   * kept apart, so going back to the first episode does not lose the room.
+   */
+  const headerHeightFor = (first: number) => clearance() + (first > 1 ? bandHeight() : 0);
   /** The measured height of the bottom bar, and the room left after the last line:
    * more than the bar, so with the bars left showing the last line still
    * scrolls clear of it. The room is paper-colored, never a white band. */
@@ -450,7 +462,7 @@ export function ReaderPage(props: {
   const blocks = new Map<number, { height: number }>();
   /** Where a block starts: the heights of those before it (the button above shifts all alike). */
   const yOf = (index: number) =>
-    headHeight() +
+    headerHeightFor(range()[0] ?? index) +
     range()
       .slice(0, range().indexOf(index))
       .reduce((sum, before) => sum + (blocks.get(before)?.height ?? 0), 0);
@@ -560,7 +572,7 @@ export function ReaderPage(props: {
   const pull = (pageY: number) => {
     if (!snap() || pulled || transitioning || toc()) return;
     const view = room().height;
-    const bottom = headHeight() + (blocks.get(episode())?.height ?? 0);
+    const bottom = yOf(episode()) + (blocks.get(episode())?.height ?? 0);
     const maxOffset = Math.max(0, bottom - view);
     const atEnd = flowOffset >= maxOffset - 4;
     const atHead = flowOffset <= 4;
@@ -837,12 +849,7 @@ export function ReaderPage(props: {
             }}
             onScroll={(e) => flowScrolled(e.offset.y)}
           >
-            <View
-              style={readerGround(paperBg())}
-              onLayout={({ bounds }) => {
-                if (bounds.size.height !== headHeight()) headHeight.set(bounds.size.height);
-              }}
-            >
+            <View style={readerGround(paperBg())}>
               <View style={{ height: clearance() }} />
               <If when={(range()[0] ?? 1) > 1}>
                 <View
@@ -893,7 +900,7 @@ export function ReaderPage(props: {
                     control={(control) => controls.set(index(), control)}
                     footer={footer}
                     flow
-                    tail={tailClearance()}
+                    tail={index() === range().at(-1) ? tailClearance() : 0}
                   />
                   <If when={neighbor(index(), 1) !== null}>
                     <View style={[episodeBand(), readerGround(paperBg())]}>
@@ -1078,26 +1085,24 @@ export function ReaderPage(props: {
             </Inset>
           </View>
         </If>
-        <If when={contentsState() !== "idle" && !toc()}>
+        <If when={contentsState() === "failed" && !toc()}>
           <View
             style={{
               position: "absolute",
               left: space.lg,
               right: space.lg,
-              bottom: tailClearance(),
+              // Above the bottom bar while it shows; down by the edge
+              // while it does not, so it floats over no more text than
+              // it must.
+              bottom: bar() ? tailClearance() : insets().bottom + space.lg,
               alignItems: "center",
             }}
           >
             <Button
-              label={
-                contentsState() === "loading"
-                  ? "目次の続きを読み込み中…"
-                  : "目次の続きを読み込む（再試行）"
-              }
+              label="目次の続きを読み込む（再試行）"
               variant="secondary"
               onPaper
               tone={inkTone()}
-              disabled={contentsState() === "loading"}
               onPress={() => void loadContents()}
             />
           </View>

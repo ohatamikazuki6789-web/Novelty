@@ -18,5 +18,7 @@ test("unread count, the same rule as the database", () => {
   expect(unreadCount(novel({ generalAllNo: 10 }), 3, [])).toBe(7);
   expect(unreadCount(novel({ generalAllNo: 10 }), 3, [101, 102, 103])).toBeNull();
   expect(unreadCount(novel({ generalAllNo: 3 }), 1, [1, 100, 101])).toBe(2);
-  expect(unreadCount(novel({ generalAllNo: 3, unreadCount: null }), 1)).toBe(2);
+  expect(unreadCount(novel({ generalAllNo: 3, unreadCount: null }), 1)).toBeNull();
+  expect(unreadCount(novel({ generalAllNo: 3, unreadCount: 2 }), 1)).toBe(2);
+  expect(unreadCount(novel({ generalAllNo: 3 }), 1)).toBe(2);
 });

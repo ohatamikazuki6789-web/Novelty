@@ -162,7 +162,9 @@ export const unreadCount = (
     if (known.size < total) return null;
     return [...known].filter((index) => index > lastEpisodeId).length;
   }
-  if (novel.unreadCount !== null && novel.unreadCount !== undefined) return novel.unreadCount;
+  // The database's word stands, null and all: null there is "not known",
+  // and turning it into a number here would tell a count nobody knows.
+  if (novel.unreadCount !== undefined) return novel.unreadCount;
   // The database told nothing (a work only seen in a list): the numbers
   // are all there is, as when none of the contents stands saved.
   return Math.max(0, total - lastEpisodeId);
