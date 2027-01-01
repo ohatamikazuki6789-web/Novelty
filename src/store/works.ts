@@ -18,7 +18,14 @@ import {
   type AuthorBookmarks,
   type Stats,
 } from "novelty-works";
-import type { Listed, Novel, RankingInput, SearchInput, Work } from "../data";
+import {
+  unreadCount,
+  type Listed,
+  type Novel,
+  type RankingInput,
+  type SearchInput,
+  type Work,
+} from "../data";
 import type { WorkId } from "./nav";
 import { reloadSettings, settings } from "./settings";
 
@@ -85,6 +92,94 @@ export const reportPath = (): string | null => Works.reportPath() ?? null;
 export const knowWork = (work: WorkId) => change(Works.work(work.source, work.workId));
 /** Asks the site for a work. */
 export const refreshWork = (work: WorkId) => change(Works.refresh(work.source, work.workId));
+/** Asks for the whole of its contents, so its unread count can be told. */
+const settleUnreadWork = (work: WorkId) => change(Works.settleUnread(work.source, work.workId));
+
+// ------------------------------------------- settling what stands unread
+//
+// A work read partway with only part of its contents at hand has no
+// unread count that can be told, and the library and the history show
+// it as not known. That is not left standing: when either is shown,
+// such a work is asked for whole, one at a time for each site with a
+// breath between, sites in parallel with each other. What failed waits
+// longer each time, and asking by hand forgets what was done and what
+// failed. The chain is shared, so the library and the history never
+// ask one site alongside each other.
+
+const checking = signal<ReadonlySet<string>>(new Set());
+/** Whether a work's unread count is being settled now. */
+export const isCheckingUnread = (work: WorkId): boolean => checking().has(keyOf(work));
+const settling = new Set<string>();
+const settledKeys = new Set<string>();
+const settleFailures = new Map<string, { count: number; until: number }>();
+const settleTimers = new Set<ReturnType<typeof setTimeout>>();
+const settleTick = signal(0);
+const siteChains = new Map<string, Promise<void>>();
+
+const needsSettling = (novel: Novel): boolean =>
+  novel.source !== "hameln" &&
+  (!novel.novelUpdatedAt || !novel.generalAllNo || unreadCount(novel) === null);
+
+/** Settles the unread counts of these works that cannot be told yet. */
+export function settleUnreadWorks(works: Novel[]): void {
+  settleTick();
+  if (settings().isOfflineMode) return;
+  const now = Date.now();
+  const stale = works.filter(
+    (n) =>
+      needsSettling(n) &&
+      !settling.has(keyOf(n)) &&
+      !settledKeys.has(keyOf(n)) &&
+      (settleFailures.get(keyOf(n))?.until ?? 0) <= now,
+  );
+  if (stale.length === 0) return;
+  for (const n of stale) settling.add(keyOf(n));
+  checking.set(new Set([...untracked(checking), ...stale.map(keyOf)]));
+  const bySite = new Map<string, Novel[]>();
+  for (const n of stale) bySite.set(n.source, [...(bySite.get(n.source) ?? []), n]);
+  for (const [source, siteWorks] of bySite) {
+    const run = async () => {
+      for (const n of siteWorks) {
+        try {
+          await settleUnreadWork(n);
+          settledKeys.add(keyOf(n));
+          settleFailures.delete(keyOf(n));
+        } catch {
+          const count = (settleFailures.get(keyOf(n))?.count ?? 0) + 1;
+          const wait = Math.min(30 * 60_000, 30_000 * 2 ** (count - 1));
+          settleFailures.set(keyOf(n), { count, until: Date.now() + wait });
+          const timer = setTimeout(() => {
+            settleTimers.delete(timer);
+            settleTick.set(settleTick() + 1);
+          }, wait);
+          settleTimers.add(timer);
+        } finally {
+          settling.delete(keyOf(n));
+          const next = new Set(untracked(checking));
+          next.delete(keyOf(n));
+          checking.set(next);
+        }
+        await new Promise((resolve) => {
+          setTimeout(resolve, 400);
+        });
+      }
+    };
+    const chained = (siteChains.get(source) ?? Promise.resolve()).then(run, run);
+    siteChains.set(source, chained);
+    void chained.finally(() => {
+      if (siteChains.get(source) === chained) siteChains.delete(source);
+    });
+  }
+}
+
+/** By hand: forget what was settled and what failed, and ask again. */
+export function retrySettleUnread(): void {
+  settledKeys.clear();
+  settleFailures.clear();
+  for (const timer of settleTimers) clearTimeout(timer);
+  settleTimers.clear();
+  settleTick.set(settleTick() + 1);
+}
 /** Asks for the next part of its contents. */
 export const moreContents = (work: WorkId) => change(Works.more(work.source, work.workId));
 /** Asks for its contents up to an episode. */

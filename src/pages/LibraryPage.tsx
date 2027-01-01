@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, signal } from "nsh";
+import { computed, effect, signal } from "nsh";
 import {
   Button,
   confirmAction,
@@ -31,12 +31,14 @@ import {
   deleteFolder,
   libraryFolders,
   libraryWorks,
+  isCheckingUnread,
   moveWorksToFolder,
-  refreshWork,
   removeFromLibrary,
+  retrySettleUnread,
   renameFolder,
   resumeWork,
   settings,
+  settleUnreadWorks,
 } from "../store";
 
 const wrap = { ...row, flexWrap: "wrap", gap: space.sm } satisfies Layout;
@@ -92,83 +94,10 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const moveOpen = signal(false);
   const selected = signal<ReadonlySet<string>>(new Set());
   const search = createSearch(() => props.active, "library");
-  // Fill in episode counts / update dates, a few at a time, without
-  // hammering the sites. Every stale work is done, not only the first
-  // twenty, and one added later is judged again when it appears.
-  const refreshing = new Set<string>();
-  const refreshedKeys = new Set<string>();
-  /** Failures wait longer each time: a site turning us away is not asked again at once. */
-  const failures = new Map<string, { count: number; until: number }>();
-  /** The waits set for failures, so none outlives the page or a hand refresh. */
-  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
-  const clearRetryTimers = () => {
-    for (const timer of retryTimers) clearTimeout(timer);
-    retryTimers.clear();
-  };
-  cleanup(clearRetryTimers);
-  const refreshTick = signal(0);
-  const bumpRefresh = () => refreshTick.set(refreshTick() + 1);
-  /**
-   * One chain for each site, shared by every batch: a batch that starts
-   * while another is still going waits its turn for that site instead of
-   * asking alongside it. Sites go in parallel with each other, no more.
-   */
-  const siteChains = new Map<string, Promise<void>>();
-  const runRefresh = async (stale: data.Novel[]) => {
-    // One at a time for each site, with a breath between: five at once
-    // against one site is how a rate limit is earned.
-    const bySite = new Map<string, data.Novel[]>();
-    for (const n of stale) bySite.set(n.source, [...(bySite.get(n.source) ?? []), n]);
-    await Promise.all(
-      [...bySite.entries()].map(async ([source, works]) => {
-        const run = async () => {
-          for (const n of works) {
-            try {
-              await refreshWork(n);
-              refreshedKeys.add(keyOf(n));
-              failures.delete(keyOf(n));
-            } catch {
-              const count = (failures.get(keyOf(n))?.count ?? 0) + 1;
-              const wait = Math.min(30 * 60_000, 30_000 * 2 ** (count - 1));
-              failures.set(keyOf(n), { count, until: Date.now() + wait });
-              const timer = setTimeout(() => {
-                retryTimers.delete(timer);
-                bumpRefresh();
-              }, wait);
-              retryTimers.add(timer);
-            } finally {
-              refreshing.delete(keyOf(n));
-            }
-            await new Promise((resolve) => {
-              setTimeout(resolve, 400);
-            });
-          }
-        };
-        const chained = (siteChains.get(source) ?? Promise.resolve()).then(run, run);
-        siteChains.set(source, chained);
-        try {
-          await chained;
-        } finally {
-          if (siteChains.get(source) === chained) siteChains.delete(source);
-        }
-      }),
-    );
-  };
+  // Fill in episode counts and update dates, and settle unread counts
+  // that cannot be told yet, without hammering the sites.
   effect(() => {
-    refreshTick();
-    if (!props.active || settings().isOfflineMode) return;
-    const now = Date.now();
-    const stale = libraryWorks().filter(
-      (n) =>
-        n.source !== "hameln" &&
-        (!n.novelUpdatedAt || !n.generalAllNo) &&
-        !refreshing.has(keyOf(n)) &&
-        !refreshedKeys.has(keyOf(n)) &&
-        (failures.get(keyOf(n))?.until ?? 0) <= now,
-    );
-    if (stale.length === 0) return;
-    for (const n of stale) refreshing.add(keyOf(n));
-    void runRefresh(stale);
+    if (props.active) settleUnreadWorks(libraryWorks());
   });
   /** By hand: forget what was done and what failed, and ask again. */
   const refreshStale = () => {
@@ -176,10 +105,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
       toast("オフラインモードでは更新できません");
       return;
     }
-    refreshedKeys.clear();
-    failures.clear();
-    clearRetryTimers();
-    bumpRefresh();
+    retrySettleUnread();
     toast("作品情報を更新しています");
   };
 
@@ -298,7 +224,7 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
     const unread = () => data.unreadCount(novel);
     const unreadLabel = () => {
       const count = unread();
-      if (count === null) return "未読 不明";
+      if (count === null) return isCheckingUnread(novel) ? "未読 確認中" : "未読 不明";
       return count > 0 ? `未読 ${count.toLocaleString()}話` : undefined;
     };
     const folders = libraryFolders();

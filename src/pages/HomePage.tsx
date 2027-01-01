@@ -97,7 +97,7 @@ export function HomePage() {
           importantForAccessibility={active() === "history" ? "auto" : "no-hide-descendants"}
           style={tabStyle("history")}
         >
-          <HistoryPage />
+          <HistoryPage active={active() === "history"} />
         </View>
         <View
           testID="tab:more"

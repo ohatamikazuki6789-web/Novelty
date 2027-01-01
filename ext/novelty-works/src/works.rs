@@ -185,6 +185,16 @@ impl Works {
         Ok(changes)
     }
 
+    /// Asks for the whole of a work's contents, so how many episodes stand
+    /// unread can be told in the library and the history.
+    /// # Errors
+    /// When the database cannot be read.
+    pub async fn settle_unread(source: Source, work_id: String) -> Result<Changes, String> {
+        let key = (source, work_id);
+        let done = at_hand().settle_unread(&key).await;
+        after(done, &[Part::Library, Part::History], &key).await
+    }
+
     /// Asks for the next part of a work's contents.
     /// # Errors
     /// When the site does not answer.

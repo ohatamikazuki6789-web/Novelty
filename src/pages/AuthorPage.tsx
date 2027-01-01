@@ -160,7 +160,7 @@ export function AuthorPage(props: { userId: number }) {
                       <Notice
                         text={
                           blog()?.moreUnchecked
-                            ? "51ページ目以降を確認できませんでした。ブラウザでは続きを確認できます。"
+                            ? "続きがあるか確認できませんでした。ブラウザでは続きを確認できます。"
                             : "一部のみ表示しています。続きはブラウザで見られます。"
                         }
                       />
@@ -259,7 +259,7 @@ export function AuthorPage(props: { userId: number }) {
                       <Notice
                         text={
                           bookmarks()?.moreUnchecked
-                            ? "51ページ目以降を確認できませんでした。ブラウザでは続きを確認できます。"
+                            ? "続きがあるか確認できませんでした。ブラウザでは続きを確認できます。"
                             : "一部のみ表示しています。続きはブラウザで見られます。"
                         }
                       />

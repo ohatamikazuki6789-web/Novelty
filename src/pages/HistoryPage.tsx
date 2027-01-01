@@ -1,4 +1,4 @@
-import { computed } from "nsh";
+import { computed, effect } from "nsh";
 import {
   confirmAction,
   EmptyState,
@@ -11,7 +11,13 @@ import {
 } from "novelty-ui";
 import * as data from "../data";
 import { NovelTile } from "../components/NovelTile";
-import { historyWorks, removeFromHistory, resumeWork } from "../store";
+import {
+  historyWorks,
+  isCheckingUnread,
+  removeFromHistory,
+  resumeWork,
+  settleUnreadWorks,
+} from "../store";
 
 type Read = { kind: "read"; novel: data.Novel };
 type Item = { kind: "day"; label: string } | Read;
@@ -39,7 +45,7 @@ function HistoryEntry(props: { item: () => Item }) {
   const novel = () => (props.item() as Read).novel;
   const unreadLabel = () => {
     const count = data.unreadCount(novel());
-    if (count === null) return "未読 不明";
+    if (count === null) return isCheckingUnread(novel()) ? "未読 確認中" : "未読 不明";
     return count > 0 ? `未読 ${count.toLocaleString()}話` : undefined;
   };
   return (
@@ -77,7 +83,12 @@ function HistoryEntry(props: { item: () => Item }) {
   );
 }
 
-export function HistoryPage() {
+export function HistoryPage(props: { active: boolean }) {
+  // Unread counts that cannot be told yet are settled here too, by the
+  // same asking the library uses.
+  effect(() => {
+    if (props.active) settleUnreadWorks(historyWorks());
+  });
   const items = computed(() => {
     const now = new Date();
     const map = new Map<string, { label: string; items: data.Novel[]; newest: number }>();

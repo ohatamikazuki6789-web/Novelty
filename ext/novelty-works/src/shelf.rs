@@ -470,6 +470,55 @@ impl Shelf {
         }
     }
 
+    /// Settles how many episodes of a work stand unread, for the library
+    /// and the history: with only part of the contents at hand that count
+    /// cannot be told (numbers may skip), so the whole of the contents is
+    /// asked for, a part at a time, until it can. A work whose count
+    /// already stands, and whose word of itself is at hand, is not asked
+    /// for again. When the site does not answer, the count stays not
+    /// known and this fails, so it can be tried again later.
+    ///
+    /// # Errors
+    /// When the site does not answer, or the contents cannot be had whole.
+    pub async fn settle_unread(&self, key: &Key) -> Result<(), String> {
+        let told = |work: &Work| {
+            work.novel
+                .as_ref()
+                .and_then(|novel| novel.general_all_no)
+                .filter(|total| *total > 0)
+        };
+        // Whether the unread count stands without asking: a short story
+        // is one, a work not yet read has its total unread, and a work
+        // read partway needs as many entries as it has episodes.
+        let stands = |work: &Work| {
+            is_short(work) == Some(true)
+                || told(work).is_some_and(|total| {
+                    work.last_read_episode.is_none()
+                        || work.episodes.len() >= usize::try_from(total).unwrap_or(usize::MAX)
+                })
+        };
+        let work = self.work(key).await?;
+        let word_at_hand = work
+            .novel
+            .as_ref()
+            .is_some_and(|novel| novel.novel_updated_at.is_some() && told(&work).is_some());
+        if stands(&work) && word_at_hand {
+            return Ok(());
+        }
+        // The work itself first, so the total is the site's word now and
+        // not one told long ago; that also brings the first part.
+        self.refresh(key).await?;
+        let work = self.work(key).await?;
+        if stands(&work) {
+            return Ok(());
+        }
+        // A breath after the first part the refresh brought, as between
+        // the parts that follow.
+        (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
+        self.all_contents(key, told(&work), true).await?;
+        Ok(())
+    }
+
     /// The parts of a work's contents already had this run.
     fn had_parts(&self, key: &Key) -> HashSet<i32> {
         self.0
@@ -695,7 +744,12 @@ impl Shelf {
     /// brings the same episodes as the one before it is the site
     /// repeating itself, not an end that can be trusted. The other sites
     /// give the whole of it at once, so one part is the end there.
-    async fn all_contents(&self, key: &Key, total: Option<i32>) -> Result<Vec<i32>, String> {
+    async fn all_contents(
+        &self,
+        key: &Key,
+        total: Option<i32>,
+        paced: bool,
+    ) -> Result<Vec<i32>, String> {
         // From the first part not yet had whole: a work whose first page
         // stands saved is not done at a hundred when it has a hundred and one.
         let syosetu = matches!(
@@ -709,7 +763,14 @@ impl Shelf {
         // With no total told: the part being looked at, and the one before it.
         let mut scan_part = 1;
         let mut prev_brought: Option<Vec<i32>> = None;
+        // Asked for in the background, a part at a time with a breath
+        // between, as with the library's refreshing.
+        let mut paced_once = false;
         loop {
+            if paced && paced_once {
+                (self.0.outside.wait)(std::time::Duration::from_millis(400)).await;
+            }
+            paced_once = true;
             let work = self.work(key).await?;
             let had = self.had_parts(key);
             if let Some(told) = total {
@@ -1125,7 +1186,7 @@ impl Shelf {
         // The entries of the contents themselves, gaps in their numbers and
         // all: 1..=total would ask for episodes that are not there and miss
         // the ones after a gap.
-        let episodes = self.all_contents(key, total).await?;
+        let episodes = self.all_contents(key, total, false).await?;
         let episodes = if episodes.is_empty() {
             // A short story stands alone and may have no contents to list.
             // A serial with none listed is a page not given, not a first

@@ -75,8 +75,22 @@ impl Site {
         let all = std::mem::take(&mut *self.asked.borrow_mut());
         all.iter()
             .map(|address| {
-                let end = address.split("n1/").nth(1);
-                end.map_or_else(|| "list".to_owned(), str::to_owned)
+                if address.contains("novelapi") {
+                    return "list".to_owned();
+                }
+                if let Some(page) = address.split("?p=").nth(1) {
+                    return format!("?p={page}");
+                }
+                let last = address
+                    .trim_end_matches('/')
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("");
+                if last.starts_with('n') && last[1..].chars().all(|c| c.is_ascii_digit()) {
+                    String::new()
+                } else {
+                    format!("{last}/")
+                }
             })
             .collect()
     }
@@ -148,17 +162,27 @@ fn answer(address: &str, kind: &str, page_two_asks: i32) -> String {
         return out;
     }
     if address.contains("novelapi") {
+        // The work asked for by code is itself; a ranking's first is n1.
+        let code = address
+            .split("ncode=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+            .filter(|code| !code.contains('-'))
+            .map_or_else(|| "N1".to_owned(), str::to_uppercase);
         // No total told, for the works whose end must be found by asking.
         if kind == "stale-total" {
-            return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","general_all_no":100}]"#
-                .to_owned();
+            return format!(
+                r#"[{{"allcount":1}},{{"ncode":"{code}","title":"作","story":"あらすじ","general_all_no":100,"novelupdated_at":"2026-01-01 00:00:00"}}]"#
+            );
         }
         if !kind.is_empty() && kind != "normal" {
-            return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","novel_type":1}]"#
-                .to_owned();
+            return format!(
+                r#"[{{"allcount":1}},{{"ncode":"{code}","title":"作","story":"あらすじ","novel_type":1,"novelupdated_at":"2026-01-01 00:00:00"}}]"#
+            );
         }
-        return r#"[{"allcount":1},{"ncode":"N1","title":"作","story":"あらすじ","general_all_no":150}]"#
-            .to_owned();
+        return format!(
+            r#"[{{"allcount":1}},{{"ncode":"{code}","title":"作","story":"あらすじ","general_all_no":150,"novelupdated_at":"2026-01-01 00:00:00"}}]"#
+        );
     }
     let page = address
         .split("?p=")
@@ -311,6 +335,7 @@ async fn a_work_is_asked_for_once_and_kept() {
     *site.down.borrow_mut() = false;
 
     unknown_totals(&site, &shelf).await;
+    settling_unread(&site, &shelf).await;
 }
 
 /// Saving every episode when no total was told: the end is shown by
@@ -406,4 +431,51 @@ async fn author_bookmarks_tells_part_shown_only_past_the_cap() {
     let list = site.shelf().author_bookmarks(1).await.unwrap();
     assert_eq!(list.novels.len(), 50);
     assert!(!list.truncated && list.more_unchecked);
+}
+
+/// A work read partway with only the first part of its contents at
+/// hand has no unread count that can be told; settling asks for the
+/// whole of the contents, and then it stands. What the site would not
+/// give stays not known, and can be asked for again.
+async fn settling_unread(site: &Site, shelf: &Shelf) {
+    *site.kind.borrow_mut() = "normal";
+    let key = (Source::Narou, "n6".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    shelf.add(&key).await.unwrap();
+    shelf.read(&key, 2).await.unwrap();
+    // A hundred and fifty episodes, the first hundred at hand, read
+    // to the second: not known, in the library and the history alike.
+    let listed = shelf.library().await.unwrap();
+    let work = listed.iter().find(|it| it.work_id == "n6").unwrap();
+    assert_eq!(work.unread_count, None);
+    site.asked();
+    shelf.settle_unread(&key).await.unwrap();
+    // The work itself, then the part of the contents not yet had.
+    assert_eq!(site.asked(), ["list", "", "?p=2"]);
+    let listed = shelf.library().await.unwrap();
+    let work = listed.iter().find(|it| it.work_id == "n6").unwrap();
+    assert_eq!(work.unread_count, Some(148));
+    let history = shelf.history().await.unwrap();
+    let work = history.iter().find(|it| it.work_id == "n6").unwrap();
+    assert_eq!(work.unread_count, Some(148));
+    // Settled, it is not asked for again.
+    shelf.settle_unread(&key).await.unwrap();
+    assert_eq!(site.asked(), Vec::<String>::new());
+
+    // With the site down the count stays not known; asked again when
+    // it answers, it stands.
+    let key = (Source::Narou, "n7".to_owned());
+    shelf.refresh(&key).await.unwrap();
+    shelf.add(&key).await.unwrap();
+    shelf.read(&key, 2).await.unwrap();
+    *site.down.borrow_mut() = true;
+    assert!(shelf.settle_unread(&key).await.is_err());
+    let listed = shelf.library().await.unwrap();
+    let work = listed.iter().find(|it| it.work_id == "n7").unwrap();
+    assert_eq!(work.unread_count, None);
+    *site.down.borrow_mut() = false;
+    shelf.settle_unread(&key).await.unwrap();
+    let listed = shelf.library().await.unwrap();
+    let work = listed.iter().find(|it| it.work_id == "n7").unwrap();
+    assert_eq!(work.unread_count, Some(148));
 }
