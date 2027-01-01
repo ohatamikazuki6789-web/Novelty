@@ -133,7 +133,9 @@ fn episode_indexes(episodes: &[EpisodeMeta]) -> Vec<i32> {
 /// other sites give the whole of it at once.
 fn parts_of(source: Source, total: i32) -> i32 {
     match source {
-        Source::Narou | Source::Nocturne => (total.max(1) + 99) / 100,
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
+            (total.max(1) + 99) / 100
+        }
         Source::Kakuyomu | Source::Hameln => 1, // Hameln: legacy only, never asked.
     }
 }
@@ -205,14 +207,14 @@ impl Shelf {
         let text = (self.0.outside.fetch)(address.clone())
             .await
             .map_err(|e| unread("通信", &e))?;
-        // Nocturne's age check answers instead of the page when it is not passed:
+        // The R18 sites' age check answers instead of the page when it is not passed:
         // say so, rather than read it as a work with no episodes.
         if address.starts_with("https://novel18.syosetu.com/")
             && text.contains("ageauth")
             && !text.contains("p-novel__text")
             && !text.contains("p-eplist__sublist")
         {
-            return Err(unread("年齢確認", "ノクターンの年齢確認を通れませんでした"));
+            return Err(unread("年齢確認", "年齢確認を通れませんでした"));
         }
         Ok(text)
     }
@@ -375,7 +377,7 @@ impl Shelf {
     pub async fn refresh(&self, key: &Key) -> Result<(), String> {
         let epoch = self.epoch();
         let (info, contents) = match key.0 {
-            Source::Narou | Source::Nocturne => {
+            Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
                 let short = self.work(key).await.ok().and_then(|work| is_short(&work));
                 let info = async {
                     let text = self.fetch(sites::work(key.0, &key.1)).await?;
@@ -444,7 +446,7 @@ impl Shelf {
             let asked = async move {
                 let short = this.work(&key).await.ok().and_then(|work| is_short(&work));
                 let found = match key.0 {
-                    Source::Narou | Source::Nocturne => {
+                    Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
                         this.syosetu_part(&key, part, short == Some(true)).await?
                     }
                     Source::Kakuyomu => {
@@ -587,7 +589,10 @@ impl Shelf {
         // work whose first page stands saved is not done at a hundred when
         // it has a hundred and one. A part that adds nothing is had, and the
         // next unhad one is asked for while any remains.
-        let syosetu = matches!(key.0, Source::Narou | Source::Nocturne);
+        let syosetu = matches!(
+            key.0,
+            Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight
+        );
         let mut total = total.filter(|total| *total > 0);
         let mut retried = false;
         let mut empty_retried: HashSet<i32> = HashSet::new();
@@ -701,7 +706,7 @@ impl Shelf {
 
     async fn ask(&self, key: &Key, meta: &EpisodeMeta, short: bool) -> Result<Text, String> {
         let address = match key.0 {
-            Source::Narou | Source::Nocturne => {
+            Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
                 sites::syosetu_episode(key.0, &key.1, meta.index, short)
             }
             Source::Kakuyomu => meta

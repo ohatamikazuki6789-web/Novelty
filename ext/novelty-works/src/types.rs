@@ -11,6 +11,8 @@ pub enum Source {
     Narou,
     Kakuyomu,
     Nocturne,
+    Moonlight,
+    Midnight,
     /// No longer offered; kept so a work saved from there still stands
     /// in the library, readable from what is saved and removable.
     Hameln,
@@ -24,14 +26,25 @@ impl Source {
             Self::Narou => "narou",
             Self::Kakuyomu => "kakuyomu",
             Self::Nocturne => "nocturne",
+            Self::Moonlight => "moonlight",
+            Self::Midnight => "midnight",
             Self::Hameln => "hameln",
         }
     }
 
-    /// A Syosetu site: Narou or its R18 sister, Nocturne. They share an API shape and pages.
+    /// A Syosetu site: Narou or one of its R18 sisters. They share an API shape and pages.
     #[must_use]
     pub const fn syosetu(self) -> bool {
-        matches!(self, Self::Narou | Self::Nocturne)
+        matches!(
+            self,
+            Self::Narou | Self::Nocturne | Self::Moonlight | Self::Midnight
+        )
+    }
+
+    /// An R18 sister site, read through the R18 API and the R18 host.
+    #[must_use]
+    pub const fn r18(self) -> bool {
+        matches!(self, Self::Nocturne | Self::Moonlight | Self::Midnight)
     }
 }
 

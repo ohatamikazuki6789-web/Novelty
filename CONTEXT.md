@@ -14,6 +14,8 @@ Identifies a novel provider site. Holds `dbId` / `label` / `baseUrl`.
 | `narou` | `narou` | 小説家になろう | `https://ncode.syosetu.com` |
 | `kakuyomu` | `kakuyomu` | カクヨム | `https://kakuyomu.jp` |
 | `nocturne` | `nocturne` | ノクターンノベルズ | `https://novel18.syosetu.com` |
+| `moonlight` | `moonlight` | ムーンライトノベルズ | `https://novel18.syosetu.com` |
+| `midnight` | `midnight` | ミッドナイトノベルズ | `https://novel18.syosetu.com` |
 
 A `hameln` source value may still stand in an old library; it is no longer offered, and such a work is only shown from what is saved, or removed.
 

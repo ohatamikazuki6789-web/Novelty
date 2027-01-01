@@ -25,8 +25,10 @@ export const GENRES: Record<Source, { id: string; name: string }[]> = {
     { id: "9904", name: "リプレイ〔その他〕" },
     { id: "9999", name: "その他〔その他〕" },
   ],
-  // The R18 API has no genre; Nocturne works carry none.
+  // The R18 API has no genre; its works carry none.
   nocturne: [],
+  moonlight: [],
+  midnight: [],
   // No longer offered; kept so a work saved from there still stands.
   hameln: [],
   kakuyomu: [
@@ -45,6 +47,14 @@ export const GENRES: Record<Source, { id: string; name: string }[]> = {
   ],
 };
 
+const R18_RANKING_TYPES = [
+  { id: "d", label: "日間", path: "dailypoint" },
+  { id: "w", label: "週間", path: "weeklypoint" },
+  { id: "m", label: "月間", path: "monthlypoint" },
+  { id: "q", label: "四半期", path: "quarterpoint" },
+  { id: "all", label: "累計", path: "hyoka" },
+];
+
 export const RANKING_TYPES: Record<Source, { id: string; label: string; path: string }[]> = {
   narou: [
     { id: "d", label: "日間", path: "dailypoint" },
@@ -53,13 +63,9 @@ export const RANKING_TYPES: Record<Source, { id: string; label: string; path: st
     { id: "q", label: "四半期", path: "quarterpoint" },
     { id: "all", label: "累計", path: "hyoka" },
   ],
-  nocturne: [
-    { id: "d", label: "日間", path: "dailypoint" },
-    { id: "w", label: "週間", path: "weeklypoint" },
-    { id: "m", label: "月間", path: "monthlypoint" },
-    { id: "q", label: "四半期", path: "quarterpoint" },
-    { id: "all", label: "累計", path: "hyoka" },
-  ],
+  nocturne: R18_RANKING_TYPES,
+  moonlight: R18_RANKING_TYPES,
+  midnight: R18_RANKING_TYPES,
   hameln: [],
   kakuyomu: [
     { id: "daily", label: "日間", path: "daily" },
@@ -106,7 +112,10 @@ export function buildWorkUrl(source: Source, workId: string, siteUrl?: string | 
   if (siteUrl) return siteUrl;
   if (source === "kakuyomu") return `https://kakuyomu.jp/works/${workId}`;
   if (source === "hameln") return `https://syosetu.org/novel/${workId}/`;
-  const host = source === "nocturne" ? "novel18.syosetu.com" : "ncode.syosetu.com";
+  const host =
+    source === "nocturne" || source === "moonlight" || source === "midnight"
+      ? "novel18.syosetu.com"
+      : "ncode.syosetu.com";
   return `https://${host}/${workId.toLowerCase()}/`;
 }
 
@@ -115,12 +124,14 @@ export const SOURCE_LABELS: Record<Source, string> = {
   narou: "なろう",
   kakuyomu: "カクヨム",
   nocturne: "ノクターン",
+  moonlight: "ムーンライト",
+  midnight: "ミッドナイト",
   hameln: "ハーメルン",
 };
 
 export function genreName(source: Source, genreId?: string | null): string {
-  // Nocturne works have no genre to name.
-  if (source === "nocturne" || source === "hameln") return "";
+  // R18 works have no genre to name.
+  if (source !== "narou" && source !== "kakuyomu") return "";
   if (!genreId || genreId === "-1") return "不明";
   return GENRES[source].find((g) => g.id === genreId)?.name ?? "不明";
 }

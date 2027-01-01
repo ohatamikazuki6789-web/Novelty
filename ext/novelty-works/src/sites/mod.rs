@@ -15,28 +15,32 @@ pub const ENDED: &str =
 pub const NAROU_OF: &str = "t-n-u-w-s-bg-g-k-gf-gl-nt-e-ga-l-ti-i-ir-ibl-igl-izk-its-iti-gp-dp-wp-mp-qp-yp-f-imp-r-a-ah-sa-ka-nu-ua";
 
 const NAROU_API: &str = "https://api.syosetu.com/novelapi/api/";
-/// The R18 API: Nocturne (and its sisters, which this app does not list).
+/// The R18 API: Nocturne, Moonlight and Midnight.
 const NOCTURNE_API: &str = "https://api.syosetu.com/novel18api/api/";
 /// The fields asked of the R18 API: the ones it has of [`NAROU_OF`], plus the site (`ng`).
 pub const NOCTURNE_OF: &str = "t-n-w-s-ng-k-gf-gl-nt-e-ga-l-ti-i-ibl-igl-izk-its-iti-gp-dp-wp-mp-qp-yp-f-imp-r-a-ah-sa-ka-nu-ua";
 
 const fn api_of(source: Source) -> &'static str {
-    match source {
-        Source::Nocturne => NOCTURNE_API,
-        _ => NAROU_API,
+    if source.r18() {
+        NOCTURNE_API
+    } else {
+        NAROU_API
     }
 }
 
 const fn of_of(source: Source) -> &'static str {
-    match source {
-        Source::Nocturne => NOCTURNE_OF,
-        _ => NAROU_OF,
-    }
+    if source.r18() { NOCTURNE_OF } else { NAROU_OF }
 }
 
-/// Nocturne alone of the R18 sites (`nocgenre` 1).
-fn nocturne_only(source: Source) -> Option<String> {
-    (source == Source::Nocturne).then(|| "1".to_owned())
+/// Which R18 site a work stands on (`nocgenre`): Nocturne 1, Moonlight
+/// 2 (for women) and 3 (BL) together as the one site it is, Midnight 4.
+fn nocgenre_of(source: Source) -> Option<String> {
+    match source {
+        Source::Nocturne => Some("1".to_owned()),
+        Source::Moonlight => Some("2-3".to_owned()),
+        Source::Midnight => Some("4".to_owned()),
+        _ => None,
+    }
 }
 /// Works on one page of a list.
 pub const PAGE: i32 = 20;
@@ -49,7 +53,9 @@ const NAROU_PART: i32 = 100;
 #[must_use]
 pub const fn part_of(source: Source, episode: i32) -> i32 {
     match source {
-        Source::Narou | Source::Nocturne => (episode + NAROU_PART - 1) / NAROU_PART,
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
+            (episode + NAROU_PART - 1) / NAROU_PART
+        }
         Source::Kakuyomu | Source::Hameln => 1, // Hameln: legacy only, never asked.
     }
 }
@@ -104,11 +110,11 @@ fn from_second(page: i32) -> Option<String> {
 #[must_use]
 pub fn work(source: Source, work_id: &str) -> String {
     match source {
-        Source::Narou | Source::Nocturne => address(
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => address(
             api_of(source),
             &[
                 ("ncode", Some(work_id.to_lowercase())),
-                ("nocgenre", nocturne_only(source)),
+                ("nocgenre", nocgenre_of(source)),
                 ("out", Some("json".to_owned())),
                 ("of", Some(of_of(source).to_owned())),
             ],
@@ -119,12 +125,13 @@ pub fn work(source: Source, work_id: &str) -> String {
     }
 }
 
-/// Where a Syosetu work is read: Nocturne's pages are on the R18 host.
+/// Where a Syosetu work is read: the R18 sisters' pages are on the R18 host.
 #[must_use]
 pub const fn read_host(source: Source) -> &'static str {
-    match source {
-        Source::Nocturne => "https://novel18.syosetu.com",
-        _ => "https://ncode.syosetu.com",
+    if source.r18() {
+        "https://novel18.syosetu.com"
+    } else {
+        "https://ncode.syosetu.com"
     }
 }
 
@@ -180,7 +187,7 @@ pub fn by_ncodes(codes: &[String]) -> String {
 pub fn search(query: &SearchInput, page: i32) -> String {
     let lower = |text: &Option<String>| text.as_ref().map(|text| text.to_lowercase());
     match query.source {
-        Source::Narou | Source::Nocturne => {
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
             let mut params = vec![
                 ("word", query.word.clone()),
                 ("notword", query.notword.clone()),
@@ -195,7 +202,7 @@ pub fn search(query: &SearchInput, page: i32) -> String {
                         .then(|| query.genre_id.clone())
                         .flatten(),
                 ),
-                ("nocgenre", nocturne_only(query.source)),
+                ("nocgenre", nocgenre_of(query.source)),
                 ("type", query.kind.clone()),
                 ("order", query.order.clone()),
                 ("length", query.total_character_count_range.clone()),
@@ -227,7 +234,7 @@ pub fn search(query: &SearchInput, page: i32) -> String {
 #[must_use]
 pub fn ranking(query: &RankingInput, page: i32) -> String {
     match query.source {
-        Source::Narou | Source::Nocturne => {
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
             let mut params = vec![("order", Some(query.path.clone()))];
             params.extend(narou_page(query.source, page));
             params.push(("type", query.only_ongoing.then(|| "r".to_owned())));
@@ -237,7 +244,7 @@ pub fn ranking(query: &RankingInput, page: i32) -> String {
                     .then(|| query.genre_id.clone())
                     .flatten(),
             ));
-            params.push(("nocgenre", nocturne_only(query.source)));
+            params.push(("nocgenre", nocgenre_of(query.source)));
             address(api_of(query.source), &params)
         }
         Source::Hameln => String::new(),
@@ -296,7 +303,9 @@ pub fn read_narou_list(source: Source, text: &str) -> Result<Listed, String> {
 /// When the page is not what it was.
 pub fn read_search(source: Source, _page: i32, text: &str) -> Result<Listed, String> {
     match source {
-        Source::Narou | Source::Nocturne => read_narou_list(source, text),
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
+            read_narou_list(source, text)
+        }
         Source::Kakuyomu => pages::kakuyomu_parse_search(text).map(listed),
         Source::Hameln => Err(ENDED.to_owned()),
     }
@@ -306,10 +315,12 @@ pub fn read_search(source: Source, _page: i32, text: &str) -> Result<Listed, Str
 /// When the page is not what it was.
 pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Listed, String> {
     match query.source {
-        Source::Narou | Source::Nocturne => read_narou_list(query.source, text).map(|mut found| {
-            found.has_more = narou_goes_on(found.novels.len(), page);
-            found
-        }),
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
+            read_narou_list(query.source, text).map(|mut found| {
+                found.has_more = narou_goes_on(found.novels.len(), page);
+                found
+            })
+        }
         Source::Hameln => Err(ENDED.to_owned()),
         Source::Kakuyomu => {
             pages::kakuyomu_parse_ranking(text)
@@ -329,7 +340,7 @@ pub fn read_ranking(query: &RankingInput, page: i32, text: &str) -> Result<Liste
 #[must_use]
 pub fn read_episode(source: Source, short: bool, html: &str) -> (String, Option<String>) {
     let (page, elements) = match source {
-        Source::Narou | Source::Nocturne => {
+        Source::Narou | Source::Nocturne | Source::Moonlight | Source::Midnight => {
             let page = pages::narou_parse_episode(html, short);
             let body = page["bodyHtml"].as_str().unwrap_or_default();
             let elements = bodies::parse_narou_content(body);
@@ -438,6 +449,22 @@ mod tests {
         .unwrap();
         assert_eq!(listed.novels[0]["source"], "nocturne");
         assert_eq!(listed.novels[0]["workId"], "n1ab");
+        // Moonlight is its two halves together; Midnight is 4 alone.
+        let moonlight = SearchInput {
+            source: Source::Moonlight,
+            ..SearchInput::default()
+        };
+        assert!(search(&moonlight, 1).contains("nocgenre=2-3"));
+        let midnight_ranking = RankingInput {
+            source: Source::Midnight,
+            path: "dailypoint".to_owned(),
+            ..RankingInput::default()
+        };
+        let asked = ranking(&midnight_ranking, 1);
+        assert!(asked.contains("novel18api"), "{asked}");
+        assert!(asked.contains("nocgenre=4"), "{asked}");
+        assert!(work(Source::Moonlight, "N1AB").contains("nocgenre=2-3"));
+        assert!(work(Source::Midnight, "N1AB").contains("nocgenre=4"));
     }
 
     #[test]
@@ -460,6 +487,16 @@ mod tests {
             "https://ncode.syosetu.com/n1ab/"
         );
         assert_eq!(part_of(Source::Nocturne, 101), 2);
+        assert_eq!(part_of(Source::Moonlight, 101), 2);
+        assert_eq!(part_of(Source::Midnight, 101), 2);
+        assert_eq!(
+            syosetu_episode(Source::Moonlight, "n1ab", 7, false),
+            "https://novel18.syosetu.com/n1ab/7/"
+        );
+        assert_eq!(
+            syosetu_episode(Source::Midnight, "n1ab", 7, false),
+            "https://novel18.syosetu.com/n1ab/7/"
+        );
         assert_eq!(
             syosetu_episode(Source::Nocturne, "n1ab", 7, false),
             "https://novel18.syosetu.com/n1ab/7/"

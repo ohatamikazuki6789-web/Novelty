@@ -268,6 +268,8 @@ export function SearchForm(props: { search: Search }) {
             { value: "narou", label: "なろう" },
             { value: "kakuyomu", label: "カクヨム" },
             { value: "nocturne", label: "ノクターン" },
+            { value: "moonlight", label: "ムーンライト" },
+            { value: "midnight", label: "ミッドナイト" },
           ]}
         />
       ) : null}
@@ -309,7 +311,7 @@ export function SearchForm(props: { search: Search }) {
           ) : null}
           {scope === "site" ? (
             <>
-              {source() !== "nocturne" ? (
+              {source() === "narou" || source() === "kakuyomu" ? (
                 <>
                   <Button
                     label={

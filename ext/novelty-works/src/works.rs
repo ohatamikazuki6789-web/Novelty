@@ -22,7 +22,7 @@ impl Default for Held {
         Self(Shelf::new(Outside {
             fetch: Box::new(|address: String| {
                 async move {
-                    // Nocturne's pages ask the reader's age first; the cookie is the answer.
+                    // The R18 sites' pages ask the reader's age first; the cookie is the answer, sent there alone.
                     let request = if address.starts_with("https://novel18.syosetu.com/") {
                         HttpRequest::get(address).header("Cookie", "over18=yes")
                     } else {
