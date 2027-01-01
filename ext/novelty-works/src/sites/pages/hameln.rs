@@ -177,12 +177,13 @@ pub fn hameln_parse_toc(html: &str, work_id: &str) -> Value {
             .all(|episode: &Value| episode["url"] != url.as_str())
         {
             let index = i64::try_from(episodes.len() + 1).unwrap_or(1);
+            // As on Kakuyomu, the contents date is the revision mark.
             episodes.push(episode_json(
                 index,
                 subtitle.as_deref(),
                 Some(&url),
                 update.as_deref(),
-                None,
+                update.as_deref(),
             ));
         }
         rest = after;

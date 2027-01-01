@@ -1,4 +1,4 @@
--- Novelty schema v22 (Flutter Drift 互換). 実行時マイグレーションは Rust 側で行う。
+-- Novelty schema v23 (Flutter Drift 互換). 実行時マイグレーションは Rust 側で行う。
 CREATE TABLE IF NOT EXISTS novels (
   source TEXT NOT NULL,
   work_id TEXT NOT NULL,
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS novels (
   monthly_point INTEGER,
   quarter_point INTEGER,
   yearly_point INTEGER,
-  general_all_no INTEGER, total_chars INTEGER,
+  general_all_no INTEGER, total_chars INTEGER, site_url TEXT,
   novel_updated_at TEXT,
   cached_at INTEGER,
   is_private INTEGER NOT NULL DEFAULT 0,

@@ -107,7 +107,9 @@ export const NOVEL_ORDERS: Record<string, string> = {
   old: "更新が古い順",
 };
 
-export function buildWorkUrl(source: Source, workId: string): string {
+export function buildWorkUrl(source: Source, workId: string, siteUrl?: string | null): string {
+  // Where the work actually stands (a Hameln R-18 work on the h. host).
+  if (siteUrl) return siteUrl;
   if (source === "kakuyomu") return `https://kakuyomu.jp/works/${workId}`;
   if (source === "hameln") return `https://syosetu.org/novel/${workId}/`;
   const host = source === "nocturne" ? "novel18.syosetu.com" : "ncode.syosetu.com";

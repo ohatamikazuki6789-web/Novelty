@@ -62,12 +62,18 @@ async function confirmRemove(novel: data.Novel, deleteDownloads: boolean) {
   }
 }
 
-async function move(works: data.Novel[], folderId: number | null, folderName?: string) {
+async function move(
+  works: data.Novel[],
+  folderId: number | null,
+  folderName?: string,
+): Promise<boolean> {
   try {
     await moveWorksToFolder(works, folderId);
     toast(folderName ? `フォルダ「${folderName}」へ移動しました` : "フォルダから外しました");
+    return true;
   } catch (e) {
     await showError(data.toAppError(e, "フォルダへ移動できませんでした"));
+    return false;
   }
 }
 
@@ -188,9 +194,11 @@ export function LibraryPage(props: { active: boolean; onOpenExplore?: () => void
   const selectedWorks = () => shown().filter((n) => selected().has(keyOf(n)));
   const moveSelected = async (folderId: number | null, folderName?: string) => {
     if (selected().size === 0) return;
-    await move(selectedWorks(), folderId, folderName);
-    clearSelection();
-    selecting.set(false);
+    // Only a move that happened clears the choice: a failed one can be retried.
+    if (await move(selectedWorks(), folderId, folderName)) {
+      clearSelection();
+      selecting.set(false);
+    }
   };
 
   const emptyDescription = () => {

@@ -274,7 +274,7 @@ export function DetailPage(props: {
   const copyInfo = () => {
     const n = novel();
     if (!n) return;
-    const url = data.buildWorkUrl(n.source, n.workId);
+    const url = data.buildWorkUrl(n.source, n.workId, n.siteUrl);
     Clipboard.writeText(`${n.title ?? ""}\n${url}`)
       .then(() => toast("コピーしました"))
       .catch((e) => {
@@ -293,7 +293,14 @@ export function DetailPage(props: {
   const place = computed(() => {
     nav.routes(); // Coming back from the reader, the place is another.
     const last = detail()?.lastReadEpisode;
-    return last ? nextPlace(props, last, totalEpisodes()) : null;
+    return last
+      ? nextPlace(
+          props,
+          last,
+          totalEpisodes(),
+          episodes().map((e) => e.index),
+        )
+      : null;
   });
   const unread = () => {
     const d = detail();

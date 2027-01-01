@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::content::{Element, from_hybrid};
+use crate::content::{Element, char_count, from_hybrid};
 use crate::db::queries;
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared, join};
 use serde::de::DeserializeOwned;
@@ -39,6 +39,9 @@ pub struct Text {
     /// The site did not answer, and this is what was saved before.
     pub outdated: bool,
     revised: Option<String>,
+    /// When this text was had from the site, in milliseconds: a saved text
+    /// whose site tells no revision is asked for again once it is old.
+    fetched_at: Option<i64>,
     title: Option<String>,
     url: Option<String>,
     saved: Cell<bool>,
@@ -48,6 +51,12 @@ impl Text {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.hybrid.is_empty() || self.hybrid == "[]" || self.hybrid == EMPTY
+    }
+
+    /// How many characters the body has, ruby readings aside.
+    #[must_use]
+    pub fn char_count(&self) -> usize {
+        char_count(&self.hybrid)
     }
 
     /// As it is read out: ruby after its base, as in 漢字（かんじ）.
@@ -87,6 +96,8 @@ struct Inner {
     saving: RefCell<Vec<(u32, Saving)>>,
     /// Counts what was written, to tell a read that something changed in the meantime.
     writes: Cell<u32>,
+    /// Which database is open: work begun before a restore must not write into it.
+    epoch: Cell<u32>,
 }
 
 fn parsed<T: DeserializeOwned>(json: &str) -> Result<T, String> {
@@ -117,6 +128,37 @@ fn first_missing(episodes: &[EpisodeMeta]) -> i32 {
     next
 }
 
+/// The episode numbers the contents actually have, in order, each once:
+/// numbering may skip, and the skipped numbers are not episodes.
+fn episode_indexes(episodes: &[EpisodeMeta]) -> Vec<i32> {
+    let mut indexes: Vec<i32> = episodes.iter().map(|meta| meta.index).collect();
+    indexes.sort_unstable();
+    indexes.dedup();
+    indexes
+}
+
+/// A saved text with no revision mark from its site is asked for again
+/// online once it is this old, so a revision there is not missed for good.
+const RECHECK_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Whether a text is the one the contents now tell of.
+fn is_current(meta: &EpisodeMeta, text: &Text) -> bool {
+    meta.revised.as_ref().map_or_else(
+        // No mark to compare: fresh enough, or just had, stands.
+        || {
+            text.fetched_at
+                .is_some_and(|at| now_ms().saturating_sub(at) < RECHECK_AFTER_MS)
+        },
+        |revised| text.revised.as_ref() == Some(revised),
+    )
+}
+
 impl Shelf {
     #[must_use]
     pub fn new(outside: Outside) -> Self {
@@ -130,6 +172,7 @@ impl Shelf {
             parts: RefCell::default(),
             saving: RefCell::default(),
             writes: Cell::new(0),
+            epoch: Cell::new(0),
         }))
     }
 
@@ -173,10 +216,31 @@ impl Shelf {
         }
     }
 
-    /// Another database is open: nothing at hand is of it.
+    fn epoch(&self) -> u32 {
+        self.0.epoch.get()
+    }
+
+    fn same_epoch(&self, epoch: u32) -> bool {
+        self.epoch() == epoch
+    }
+
+    /// Another database is open: nothing at hand is of it, and nothing begun
+    /// before it may write into it.
     pub fn clear(&self) {
+        self.quiesce();
+    }
+
+    /// Stops what is being saved and forgets all at hand, before the database
+    /// under it is swapped: a save still on its way finds its epoch gone and
+    /// writes nothing into the restored database.
+    pub fn quiesce(&self) {
+        self.0.epoch.set(self.0.epoch.get().wrapping_add(1));
         self.0.writes.set(self.0.writes.get().wrapping_add(1));
+        self.0.saving.borrow_mut().clear();
+        self.0.parts.borrow_mut().clear();
         self.0.works.borrow_mut().forget(|_| true);
+        self.0.listed.borrow_mut().forget(|_| true);
+        self.0.rankings.borrow_mut().forget(|_| true);
         self.0.stored.borrow_mut().clear();
         self.0.texts.borrow_mut().forget(|_| true);
     }
@@ -252,24 +316,37 @@ impl Shelf {
         )
     }
 
-    /// A Hameln page, on the R-18 host when the main one does not have the work.
-    async fn hameln_page(&self, path: &str, marker: &str) -> Result<String, String> {
+    /// A Hameln page and the host it stood on, the R-18 host when the main
+    /// one does not have the work.
+    async fn hameln_page(
+        &self,
+        path: &str,
+        marker: &str,
+    ) -> Result<(String, &'static str), String> {
         let main = self.fetch(format!("https://syosetu.org{path}")).await;
         match main {
-            Ok(html) if html.contains(marker) => Ok(html),
-            Ok(_) | Err(_) => self.fetch(format!("https://h.syosetu.org{path}")).await,
+            Ok(html) if html.contains(marker) => Ok((html, "https://syosetu.org")),
+            Ok(_) | Err(_) => self
+                .fetch(format!("https://h.syosetu.org{path}"))
+                .await
+                .map(|html| (html, "https://h.syosetu.org")),
         }
     }
 
+    /// The contents of a Hameln work. Not having them is an error, never a
+    /// short work of one episode: what is already known stands.
     async fn hameln_contents(&self, key: &Key) -> Result<Vec<Value>, String> {
-        let html = self
+        let (html, _) = self
             .hameln_page(&format!("/novel/{}/", key.1), "honbun")
-            .await
-            .or_else(|_| Ok::<String, String>(String::new()))?;
-        Ok(match crate::sites::pages::hameln_parse_toc(&html, &key.1) {
+            .await?;
+        let episodes = match crate::sites::pages::hameln_parse_toc(&html, &key.1) {
             Value::Array(episodes) => episodes,
             _ => Vec::new(),
-        })
+        };
+        if episodes.is_empty() {
+            return Err(unread("目次", "目次を読み込めませんでした"));
+        }
+        Ok(episodes)
     }
 
     async fn kakuyomu_contents(&self, key: &Key, page: &str) -> Result<Vec<Value>, String> {
@@ -285,7 +362,15 @@ impl Shelf {
         })
     }
 
-    async fn write_contents(&self, key: &Key, episodes: Vec<Value>) -> Result<(), String> {
+    async fn write_contents(
+        &self,
+        key: &Key,
+        episodes: Vec<Value>,
+        epoch: u32,
+    ) -> Result<(), String> {
+        if !self.same_epoch(epoch) {
+            return Ok(());
+        }
         if !episodes.is_empty() {
             let json = Value::Array(episodes).to_string();
             queries::set_toc(key.0.id(), &key.1, &json).await?;
@@ -299,6 +384,7 @@ impl Shelf {
     /// # Errors
     /// When the site does not answer. A work it no longer has is marked so.
     pub async fn refresh(&self, key: &Key) -> Result<(), String> {
+        let epoch = self.epoch();
         let (info, contents) = match key.0 {
             Source::Narou | Source::Nocturne => {
                 let short = self.work(key).await.ok().and_then(|work| is_short(&work));
@@ -328,21 +414,30 @@ impl Shelf {
                 (info, self.kakuyomu_contents(key, &page).await)
             }
             Source::Hameln => {
-                let detail = self
+                let (detail, host) = self
                     .hameln_page(&format!("/?mode=ss_detail&nid={}", key.1), "タイトル")
                     .await?;
-                let contents_page = self
+                // The contents failing is the refresh failing: a work whose
+                // contents were not had is not registered as short or whole.
+                let (contents_page, contents_host) = self
                     .hameln_page(&format!("/novel/{}/", key.1), "honbun")
-                    .await
-                    .unwrap_or_default();
-                let info = crate::sites::pages::hameln_parse_work(&detail, &contents_page, &key.1)
-                    .map_err(|e| unread("作品", &e));
-                let contents = Ok(
-                    match crate::sites::pages::hameln_parse_toc(&contents_page, &key.1) {
-                        Value::Array(episodes) => episodes,
-                        _ => Vec::new(),
-                    },
-                );
+                    .await?;
+                let host = if contents_host == "https://h.syosetu.org" {
+                    contents_host
+                } else {
+                    host
+                };
+                let mut info =
+                    crate::sites::pages::hameln_parse_work(&detail, &contents_page, &key.1)
+                        .map_err(|e| unread("作品", &e));
+                if let Ok(novel) = &mut info {
+                    // Where the work actually stands, for sharing it as it is.
+                    novel["siteUrl"] = Value::String(format!("{host}/novel/{}/", key.1));
+                }
+                let contents = match crate::sites::pages::hameln_parse_toc(&contents_page, &key.1) {
+                    Value::Array(episodes) if !episodes.is_empty() => Ok(episodes),
+                    _ => Err(unread("目次", "目次を読み込めませんでした")),
+                };
                 (info, contents)
             }
         };
@@ -354,10 +449,15 @@ impl Shelf {
             }
             Err(e) => Err(e),
             Ok(novel) => {
+                // Contents not had: nothing is written over what is known.
+                let contents = contents?;
+                if !self.same_epoch(epoch) {
+                    return Ok(());
+                }
                 queries::upsert_novel(&novel.to_string()).await?;
                 self.remember(vec![novel]);
                 self.changed(key);
-                self.write_contents(key, contents?).await
+                self.write_contents(key, contents, epoch).await
             }
         }
     }
@@ -368,6 +468,7 @@ impl Shelf {
         let coming = self.0.parts.borrow().get(&id).cloned();
         let coming = coming.unwrap_or_else(|| {
             let (this, key) = (self.clone(), key.clone());
+            let epoch = self.epoch();
             let asked = async move {
                 let short = this.work(&key).await.ok().and_then(|work| is_short(&work));
                 let found = match key.0 {
@@ -380,7 +481,7 @@ impl Shelf {
                     }
                     Source::Hameln => this.hameln_contents(&key).await?,
                 };
-                this.write_contents(&key, found).await
+                this.write_contents(&key, found, epoch).await
             };
             let asked = asked.boxed_local().shared();
             self.0.parts.borrow_mut().insert(id.clone(), asked.clone());
@@ -405,16 +506,52 @@ impl Shelf {
     /// # Errors
     /// When the site does not answer.
     pub async fn contents(&self, key: &Key, up_to: i32) -> Result<(), String> {
+        // Episode numbers may skip: what is asked for is parts, until the
+        // part holding `up_to` has been had, not numbers without a gap.
+        let mut part = 1;
         loop {
-            let missing = first_missing(&self.work(key).await?.episodes);
-            if missing > up_to {
+            let episodes = &self.work(key).await?.episodes;
+            let known = episodes.len();
+            let reached = episodes.iter().any(|meta| meta.index >= up_to);
+            if reached && known >= usize::try_from(up_to).unwrap_or(usize::MAX) {
                 return Ok(());
             }
-            self.more(key).await?;
-            if first_missing(&self.work(key).await?.episodes) == missing {
+            let missing = first_missing(episodes);
+            if missing > up_to && reached {
+                return Ok(());
+            }
+            // A gap inside a part already had is the site's numbering, so
+            // go on to the next part instead of asking for the same one.
+            let ask = part_of(key.0, missing).max(part);
+            self.part(key, ask).await?;
+            part = ask + 1;
+            let after = &self.work(key).await?.episodes;
+            if after.len() == known {
                 return Ok(()); // The site has no more of it than this.
             }
+            if after.iter().any(|meta| meta.index >= up_to) && part_of(key.0, up_to) < part {
+                return Ok(());
+            }
         }
+    }
+
+    /// Every entry of a work's contents, however its episodes are numbered:
+    /// parts are asked for until `total` entries stand, or one adds none.
+    async fn all_contents(&self, key: &Key, total: i32) -> Result<Vec<i32>, String> {
+        let mut part = 1;
+        loop {
+            let episodes = &self.work(key).await?.episodes;
+            let known = episodes.len();
+            if known >= usize::try_from(total.max(0)).unwrap_or(usize::MAX) {
+                break;
+            }
+            self.part(key, part).await?;
+            part += 1;
+            if self.work(key).await?.episodes.len() == known {
+                break;
+            }
+        }
+        Ok(episode_indexes(&self.work(key).await?.episodes))
     }
 
     // ------------------------------------------------------------------ texts
@@ -452,7 +589,8 @@ impl Shelf {
             hybrid,
             title,
             url: Some(address),
-            revised: meta.revised.clone(),
+            revised: meta.revised.clone().or_else(|| meta.update.clone()),
+            fetched_at: Some(now_ms()),
             ..Text::default()
         })
     }
@@ -465,6 +603,7 @@ impl Shelf {
         let text = Text {
             hybrid: row["content"].as_str()?.to_owned(),
             revised: row["revisedAt"].as_str().map(str::to_owned),
+            fetched_at: row["fetchedAt"].as_i64(),
             saved: Cell::new(true),
             ..Text::default()
         };
@@ -487,7 +626,7 @@ impl Shelf {
                 index: episode,
                 ..EpisodeMeta::default()
             });
-        let current = |text: &Text| meta.revised.is_none() || text.revised == meta.revised;
+        let current = |text: &Text| is_current(&meta, text);
         let id = (key.clone(), episode);
         let coming = self.0.texts.borrow_mut().get(&id);
         if let Some(coming) = coming
@@ -499,9 +638,7 @@ impl Shelf {
         let (this, key, wanted) = (self.clone(), key.clone(), meta.clone());
         let loading = async move {
             let saved = Self::saved_text(&key, episode).await;
-            let up_to_date = saved
-                .as_ref()
-                .is_some_and(|text| wanted.revised.is_none() || text.revised == wanted.revised);
+            let up_to_date = saved.as_ref().is_some_and(|text| is_current(&wanted, text));
             if offline || up_to_date {
                 return saved.map(Rc::new).ok_or_else(|| OFFLINE.to_owned());
             }
@@ -523,7 +660,16 @@ impl Shelf {
         result
     }
 
-    async fn write_text(&self, key: &Key, episode: i32, text: &Text) -> Result<(), String> {
+    async fn write_text(
+        &self,
+        key: &Key,
+        episode: i32,
+        text: &Text,
+        epoch: u32,
+    ) -> Result<(), String> {
+        if !self.same_epoch(epoch) {
+            return Ok(()); // Begun before a restore: not into that database.
+        }
         if text.saved.replace(true) {
             return Ok(());
         }
@@ -555,6 +701,9 @@ impl Shelf {
         self.note(key, |work| {
             if let Some(meta) = work.episodes.iter_mut().find(|meta| meta.index == episode) {
                 meta.is_downloaded = true;
+                if meta.revised.is_none() {
+                    meta.revised.clone_from(&text.revised);
+                }
             }
         });
         written
@@ -567,10 +716,11 @@ impl Shelf {
     pub async fn text(&self, key: &Key, episode: i32, offline: bool) -> Result<Rc<Text>, String> {
         let text = self.at_hand(key, episode, offline).await?;
         if !text.saved.get() && !text.is_empty() {
+            let epoch = self.epoch();
             let (this, key, text) = (self.clone(), key.clone(), Rc::clone(&text));
             (self.0.outside.later)(
                 async move {
-                    if let Err(e) = this.write_text(&key, episode, &text).await {
+                    if let Err(e) = this.write_text(&key, episode, &text, epoch).await {
                         eprintln!("an episode was not saved: {e}");
                     }
                 }
@@ -591,10 +741,17 @@ impl Shelf {
     /// # Errors
     /// When the database cannot be written.
     pub async fn save(&self, key: &Key, episode: i32) -> Result<bool, String> {
+        self.save_in_epoch(key, episode, self.epoch()).await
+    }
+
+    async fn save_in_epoch(&self, key: &Key, episode: i32, epoch: u32) -> Result<bool, String> {
+        if !self.same_epoch(epoch) {
+            return Ok(false);
+        }
         match self.at_hand(key, episode, false).await {
-            Ok(text) if !text.outdated => {
-                self.write_text(key, episode, &text).await?;
-                Ok(true)
+            Ok(text) if !text.outdated && self.same_epoch(epoch) => {
+                self.write_text(key, episode, &text, epoch).await?;
+                Ok(self.same_epoch(epoch))
             }
             _ => Ok(false),
         }
@@ -690,13 +847,25 @@ impl Shelf {
         total: i32,
         tell: &impl Fn(),
     ) -> Result<i32, String> {
-        self.contents(key, total).await?;
+        let epoch = self.epoch();
+        // The entries of the contents themselves, gaps in their numbers and
+        // all: 1..=total would ask for episodes that are not there and miss
+        // the ones after a gap.
+        let episodes = self.all_contents(key, total).await?;
+        let episodes = if episodes.is_empty() {
+            vec![1]
+        } else {
+            episodes
+        };
+        self.saves(run, |it| {
+            it.total = i32::try_from(episodes.len()).unwrap_or(total);
+        });
         let mut failures = 0;
-        for episode in 1..=total {
-            if !self.saves(run, |_| ()) {
+        for episode in episodes {
+            if !self.saves(run, |_| ()) || !self.same_epoch(epoch) {
                 break;
             }
-            if !self.save(key, episode).await? {
+            if !self.save_in_epoch(key, episode, epoch).await? {
                 failures += 1;
             } else if self.saves(run, |it| it.current += 1) {
                 tell();
@@ -903,5 +1072,31 @@ mod tests {
             first_missing(&episodes)
         };
         assert_eq!([saved(&[]), saved(&[1, 2]), saved(&[1, 2, 201])], [1, 3, 3]);
+    }
+
+    #[test]
+    fn saving_goes_by_the_contents_not_the_numbers() {
+        let meta = |index| EpisodeMeta {
+            index,
+            ..EpisodeMeta::default()
+        };
+        // A gap: episode 2 is not there, episode 3 is, and is saved.
+        assert_eq!(episode_indexes(&[meta(3), meta(1), meta(3)]), [1, 3]);
+    }
+
+    #[test]
+    fn a_text_with_no_revision_mark_is_rechecked_when_old() {
+        let meta = EpisodeMeta::default();
+        let fresh = Text {
+            fetched_at: Some(now_ms()),
+            ..Text::default()
+        };
+        let old = Text {
+            fetched_at: Some(now_ms() - RECHECK_AFTER_MS - 1),
+            ..Text::default()
+        };
+        assert!(is_current(&meta, &fresh));
+        assert!(!is_current(&meta, &old));
+        assert!(!is_current(&meta, &Text::default()));
     }
 }

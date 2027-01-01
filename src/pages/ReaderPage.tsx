@@ -41,16 +41,17 @@ import { ReaderToc } from "../components/ReaderToc";
 import { EpisodeSheet, settingIn, type Sheet, type SheetControl } from "../components/EpisodeSheet";
 import {
   addToLibrary,
+  charCountOf,
   episodeKey,
   knowWork,
   leaveAt,
+  neighborOf,
   leftIn,
   nav,
   openEpisode,
   recordReading,
   removeFromLibrary,
   settings,
-  spokenOf,
   titleKey,
   workOf,
   type Place,
@@ -144,6 +145,14 @@ export function ReaderPage(props: {
     return data.episodeTitle(index, known(index)?.subtitle);
   };
   const title = () => titleOf(episode());
+  /** The next or previous episode there is: numbers may skip. */
+  const neighbor = (from: number, delta: 1 | -1): number | null =>
+    neighborOf(
+      (work()?.episodes ?? []).map((e) => e.index),
+      from,
+      delta,
+      novel()?.generalAllNo ?? null,
+    );
 
   /** How much of each episode is read (0 to 1). An episode opened from its row starts over. */
   // shortcut: a share, not a character, is off by some lines when the text is set anew.
@@ -165,7 +174,8 @@ export function ReaderPage(props: {
     if (typeof sheet !== "object") return;
     untracked(() => {
       const index = episode();
-      if (index < lastEpisode()) want(index + 1);
+      const next = neighbor(index, 1);
+      if (next !== null) want(next);
       if ("error" in sheet) return;
       if (sr() && !sheet.empty) announce(title());
       if (settings().isIncognito) return;
@@ -173,17 +183,25 @@ export function ReaderPage(props: {
     });
   });
 
-  const turnTo = (index: number) => {
+  const turnTo = (wanted: number) => {
+    // A number the contents skip is not an episode: land on the next one
+    // there is, in the way the finger was going.
+    const known = (work()?.episodes ?? []).map((e) => e.index);
+    const index =
+      known.length > 0 && !known.includes(wanted)
+        ? (neighbor(wanted - (wanted > episode() ? 1 : 0), wanted > episode() ? 1 : -1) ?? wanted)
+        : wanted;
     want(index);
-    if (index < episode() && index > 1) want(index - 1); // Who goes back may go on back.
+    const before = neighbor(index, -1);
+    if (index < episode() && before !== null) want(before); // Who goes back may go on back.
     announce(titleOf(index));
     episode.set(index);
   };
-  const canPrev = () => work() !== undefined && episode() > 1;
-  const canNext = () => episode() < lastEpisode();
+  const canPrev = () => work() !== undefined && neighbor(episode(), -1) !== null;
+  const canNext = () => neighbor(episode(), 1) !== null;
   const move = (delta: 1 | -1) => {
-    if (!(delta > 0 ? canNext() : canPrev())) return;
-    const target = episode() + delta;
+    const target = neighbor(episode(), delta);
+    if (target === null) return;
     if (snap()) {
       goEpisode(target, delta < 0);
       return;
@@ -243,7 +261,11 @@ export function ReaderPage(props: {
    */
   const goEpisode = (target: number, atEnd: boolean) => {
     const from = episode();
-    const joined = flow() && !reduceMotion() && Math.abs(target - from) === 1 && blocks.has(from);
+    const joined =
+      flow() &&
+      !reduceMotion() &&
+      neighbor(from, target > from ? 1 : -1) === target &&
+      blocks.has(from);
     if (!joined || transitioning) {
       if (transitioning) {
         queuedGo = { target, atEnd };
@@ -255,7 +277,8 @@ export function ReaderPage(props: {
       blocks.clear();
       restored = true;
       want(target);
-      if (target < lastEpisode()) want(target + 1);
+      const after = neighbor(target, 1);
+      if (after !== null) want(after);
       episode.set(target);
       announce(titleOf(target));
       if (!atEnd)
@@ -285,7 +308,8 @@ export function ReaderPage(props: {
       });
     }, 5000);
     want(target);
-    if (target < lastEpisode()) want(target + 1);
+    const after = neighbor(target, 1);
+    if (after !== null) want(after);
     episode.set(target);
     announce(titleOf(target));
     const settle = (joinedOffset: number, finalOffset: () => number) => {
@@ -373,21 +397,26 @@ export function ReaderPage(props: {
   const flowAppend = () => {
     if (snap()) return;
     const end = range().at(-1) ?? episode();
-    if (end >= lastEpisode()) return;
-    range.set([...range(), end + 1]);
-    want(end + 1);
-    if (end + 1 < lastEpisode()) want(end + 2); // The one after is on its way before it is reached.
+    const next = neighbor(end, 1);
+    if (next === null) return;
+    range.set([...range(), next]);
+    want(next);
+    const after = neighbor(next, 1);
+    if (after !== null) want(after); // The one after is on its way before it is reached.
   };
   const flowPrepend = () => {
     if (snap()) {
-      if (canPrev()) goEpisode(episode() - 1, true);
+      const before = neighbor(episode(), -1);
+      if (before !== null) goEpisode(before, true);
       return;
     }
     const start = range()[0];
-    if (start === undefined || start <= 1) return;
-    prepending = start - 1;
-    range.set([start - 1, ...range()]);
-    want(start - 1);
+    if (start === undefined) return;
+    const before = neighbor(start, -1);
+    if (before === null) return;
+    prepending = before;
+    range.set([before, ...range()]);
+    want(before);
   };
   const flowScrolled = (offset: number) => {
     flowOffset = offset;
@@ -482,12 +511,14 @@ export function ReaderPage(props: {
     const dy = pageY - edgeY;
     // Elastic resistance: body and band follow together at a third of the finger, capped.
     pullStretch.set(Math.max(-72, Math.min(72, dy / 3)));
-    if (atEnd && dy < -PULL && canNext()) {
+    const next = neighbor(episode(), 1);
+    const before = neighbor(episode(), -1);
+    if (atEnd && dy < -PULL && next !== null) {
       pulled = true;
-      pendingGo = { target: episode() + 1, atEnd: false };
-    } else if (atHead && dy > PULL && canPrev()) {
+      pendingGo = { target: next, atEnd: false };
+    } else if (atHead && dy > PULL && before !== null) {
       pulled = true;
-      pendingGo = { target: episode() - 1, atEnd: true };
+      pendingGo = { target: before, atEnd: true };
     }
   };
   /** The middle shows the bar. The sides turn pages, and episodes where there are none. */
@@ -525,14 +556,18 @@ export function ReaderPage(props: {
       console.log("library failed", e),
     );
   };
-  const shareWork = () => {
-    const url = data.buildWorkUrl(props.source, props.workId);
-    Clipboard.writeText(url);
-    announce(`リンクをコピーしました ${url}`);
+  const shareWork = async () => {
+    const url = data.buildWorkUrl(props.source, props.workId, novel()?.siteUrl);
+    try {
+      await Clipboard.writeText(url);
+      announce(`リンクをコピーしました ${url}`);
+    } catch {
+      announce("リンクをコピーできませんでした");
+    }
   };
   const charCount = computed(() => {
     try {
-      return spokenOf(props, episode()).replace(/\s/g, "").length;
+      return charCountOf(props, episode());
     } catch {
       return 0;
     }
@@ -789,14 +824,14 @@ export function ReaderPage(props: {
                     footer={footer}
                     flow
                   />
-                  <If when={index() < lastEpisode()}>
+                  <If when={neighbor(index(), 1) !== null}>
                     <View style={[episodeBand(), readerGround(paperBg())]}>
                       <Inset>
                         <Txt kind="small" tone={accentTone()} strong>
                           次のエピソード ↓
                         </Txt>
                         <Txt kind="title" tone={inkTone()}>
-                          {titleOf(index() + 1)}
+                          {titleOf(neighbor(index(), 1) ?? index())}
                         </Txt>
                         <If when={snap()}>
                           <Txt tone={mutedTone()}>強く上に引っ張ると次の話へ進みます</Txt>
@@ -805,7 +840,10 @@ export function ReaderPage(props: {
                             variant="secondary"
                             onPaper
                             tone={inkTone()}
-                            onPress={() => goEpisode(index() + 1, false)}
+                            onPress={() => {
+                              const next = neighbor(index(), 1);
+                              if (next !== null) goEpisode(next, false);
+                            }}
                           />
                         </If>
                       </Inset>
@@ -814,7 +852,7 @@ export function ReaderPage(props: {
                 </View>
               )}
             </Each>
-            <If when={(range().at(-1) ?? 0) >= lastEpisode() && lastEpisode() > 0}>
+            <If when={lastEpisode() > 0 && neighbor(range().at(-1) ?? episode(), 1) === null}>
               <Inset>
                 <Txt tone={mutedTone()}>ここまでが最新の話です。</Txt>
               </Inset>

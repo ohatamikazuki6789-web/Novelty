@@ -1,4 +1,4 @@
-//! Schema migrations from v12..v21 up to v22 (ported from the Flutter app).
+//! Schema migrations from v12..v22 up to v23 (ported from the Flutter app).
 
 use sqlx::sqlite::{SqliteConnection, SqlitePool};
 
@@ -7,7 +7,7 @@ use crate::content;
 
 const HYBRID_EMPTY: &str = "{\"txt\":\"\",\"rb\":[]}";
 
-/// Brings the database to v22 all at once: one cut short, or that fails, is as it was before.
+/// Brings the database to v23 all at once: one cut short, or that fails, is as it was before.
 pub(super) async fn migrate(pool: &SqlitePool, from: i64) -> Result<(), (String, String)> {
     let conn = pool.acquire().await.map_err(|e| e.to_string());
     let mut conn = conn.map_err(|e| ("connect".to_owned(), e))?;
@@ -17,7 +17,7 @@ pub(super) async fn migrate(pool: &SqlitePool, from: i64) -> Result<(), (String,
     step("begin", raw(conn, begin)).await?;
     let mut done = steps(conn, from).await;
     if done.is_ok() {
-        let commit = "PRAGMA user_version = 22; COMMIT";
+        let commit = "PRAGMA user_version = 23; COMMIT";
         done = step("commit", raw(conn, commit)).await;
     }
     if done.is_err() {
@@ -55,7 +55,16 @@ async fn steps(conn: &mut SqliteConnection, from: i64) -> Result<(), (String, St
     if from < 22 {
         step("v22-folders", migrate_to_v22(conn)).await?;
     }
+    if from < 23 {
+        step("v23-site-url", migrate_to_v23(conn)).await?;
+    }
     Ok(())
+}
+
+/// v23: where a work actually stands (a Hameln R-18 work on the h. host),
+/// so sharing it gives that address, not the main host's.
+async fn migrate_to_v23(conn: &mut SqliteConnection) -> Result<(), String> {
+    add_column_if_missing(conn, "novels", "site_url", "TEXT").await
 }
 
 /// v22: folders the library is parted into; a work in none is unfiled.

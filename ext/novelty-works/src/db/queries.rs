@@ -16,7 +16,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
@@ -35,7 +35,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   l.added_at as added_at, l.folder_id as folder_id, h.last_episode_id as last_episode_id, h.viewed_at as viewed_at
 from library_entries l
@@ -57,7 +57,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private,
   h.last_episode_id as last_episode_id, h.viewed_at as viewed_at, h.updated_at as updated_at
 from reading_history h
@@ -75,7 +75,7 @@ select n.source as source, n.work_id as work_id, n.title as title, n.writer as w
   n.review_count as review_count, n.rate_count as rate_count, n.all_point as all_point,
   n.point_count as point_count, n.daily_point as daily_point, n.weekly_point as weekly_point,
   n.monthly_point as monthly_point, n.quarter_point as quarter_point, n.yearly_point as yearly_point,
-  n.general_all_no as general_all_no, n.total_chars as total_chars, n.novel_updated_at as novel_updated_at,
+  n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url, n.novel_updated_at as novel_updated_at,
   n.cached_at as cached_at, n.is_private as is_private
 from novels n where n.source = :source::text and n.work_id = :work_id::text
 ")]
@@ -107,7 +107,7 @@ insert into novels (
   source, work_id, title, writer, user_id, story, novel_type, \"end\", genre_id,
   isr15, isbl, isgl, iszankoku, istensei, istenni, keyword, global_point, fav,
   review_count, rate_count, all_point, point_count, daily_point, weekly_point,
-  monthly_point, quarter_point, yearly_point, general_all_no, total_chars, novel_updated_at,
+  monthly_point, quarter_point, yearly_point, general_all_no, total_chars, site_url, novel_updated_at,
   cached_at, is_private
 ) values (
   :source::text, :work_id::text, :title::nullable(text), :writer::nullable(text),
@@ -118,7 +118,7 @@ insert into novels (
   :global_point::nullable(integer), :fav::nullable(integer), :review_count::nullable(integer),
   :rate_count::nullable(integer), :all_point::nullable(integer), :point_count::nullable(integer),
   :daily_point::nullable(integer), :weekly_point::nullable(integer), :monthly_point::nullable(integer),
-  :quarter_point::nullable(integer), :yearly_point::nullable(integer), :general_all_no::nullable(integer), :total_chars::nullable(integer),
+  :quarter_point::nullable(integer), :yearly_point::nullable(integer), :general_all_no::nullable(integer), :total_chars::nullable(integer), :site_url::nullable(text),
   :novel_updated_at::nullable(text), :cached_at::nullable(integer), :is_private::integer
 )
 on conflict(source, work_id) do update set
@@ -136,6 +136,7 @@ on conflict(source, work_id) do update set
   yearly_point = excluded.yearly_point,
   general_all_no = coalesce(excluded.general_all_no, novels.general_all_no),
   total_chars = coalesce(excluded.total_chars, novels.total_chars),
+  site_url = coalesce(excluded.site_url, novels.site_url),
   novel_updated_at = excluded.novel_updated_at, cached_at = excluded.cached_at,
   is_private = excluded.is_private
 ")]
@@ -192,9 +193,9 @@ pub mod upsert_episode_content {}
 #[reylo::sql("
 select c.content as content, l.subtitle as subtitle, l.url as url,
   c.revised_at as revised_at, c.fetched_at as fetched_at
-from episode_list_entries l
-left join episode_contents c on c.source = l.source and c.work_id = l.work_id and c.episode_id = l.episode_id
-where l.source = :source::text and l.work_id = :work_id::text and l.episode_id = :episode_id::integer
+from episode_contents c
+left join episode_list_entries l on c.source = l.source and c.work_id = l.work_id and c.episode_id = l.episode_id
+where c.source = :source::text and c.work_id = :work_id::text and c.episode_id = :episode_id::integer
 ")]
 pub mod get_episode_row {}
 
@@ -254,7 +255,7 @@ pub mod stats_row {}
 select e.source as source, e.work_id as work_id,
   cast(count(*) as integer) as success_count,
   n.title as title, n.writer as writer, n.novel_type as novel_type, n.\"end\" as \"end\",
-  n.genre_id as genre_id, n.all_point as all_point, n.general_all_no as general_all_no, n.total_chars as total_chars
+  n.genre_id as genre_id, n.all_point as all_point, n.general_all_no as general_all_no, n.total_chars as total_chars, n.site_url as site_url
 from episode_contents e
 join novels n on e.source = n.source and e.work_id = n.work_id
 where e.content is not null and e.content not in ('[]', '{\"txt\":\"\",\"rb\":[]}')
@@ -377,6 +378,7 @@ pub async fn upsert_novel(novel_json: &str) -> Result<(), String> {
     let genre_id = value_as_str(&novel, "genreId");
     let keyword = value_as_str(&novel, "keyword");
     let novel_updated_at = value_as_str(&novel, "novelUpdatedAt");
+    let site_url = value_as_str(&novel, "siteUrl");
     let pool = get_pool()?;
     upsert_novel_stmt::Query {
         source: &source,
@@ -408,6 +410,7 @@ pub async fn upsert_novel(novel_json: &str) -> Result<(), String> {
         yearly_point: value_as_i64(&novel, "yearlyPoint"),
         general_all_no: value_as_i64(&novel, "generalAllNo"),
         total_chars: value_as_i64(&novel, "totalChars"),
+        site_url: site_url.as_deref(),
         novel_updated_at: novel_updated_at.as_deref(),
         cached_at: value_as_i64(&novel, "cachedAt"),
         is_private: value_as_i64(&novel, "isPrivate").unwrap_or(0),
@@ -554,18 +557,20 @@ pub async fn remove_library(
     work_id: &str,
     delete_downloads: bool,
 ) -> Result<(), String> {
-    let pool = get_pool()?;
+    // Together: the work is not out of the library with its texts left
+    // behind because clearing them failed after.
+    let mut tx = get_pool()?.begin().await.map_err(err)?;
     remove_library_stmt::Query { source, work_id }
-        .run(&pool)
+        .run(&mut *tx)
         .await
         .map_err(err)?;
     if delete_downloads {
         clear_downloaded_novel::Query { source, work_id }
-            .run(&pool)
+            .run(&mut *tx)
             .await
             .map_err(err)?;
     }
-    Ok(())
+    tx.commit().await.map_err(err)
 }
 
 /// The folders of the library, oldest first, as JSON.
@@ -727,14 +732,15 @@ pub async fn download_summaries(status: i64) -> Result<String, String> {
     let rows = download_summary_rows::Query.run(&pool).await.map_err(err)?;
     let mut out = Vec::new();
     for row in rows {
-        let Some(total) = row.general_all_no else {
-            continue;
-        };
-        let row_status = if total > 0 && row.success_count >= total {
-            2
-        } else {
-            1
-        };
+        // A total not known yet is not a work with nothing saved: it stands
+        // as partly saved, its saved count for the total it is shown with.
+        let total = row.general_all_no.unwrap_or(row.success_count);
+        let row_status =
+            if row.general_all_no.is_some_and(|all| all > 0) && row.success_count >= total {
+                2
+            } else {
+                1
+            };
         if row_status != status {
             continue;
         }
@@ -749,6 +755,7 @@ pub async fn download_summaries(status: i64) -> Result<String, String> {
             "allPoint": row.all_point,
             "generalAllNo": row.general_all_no,
             "totalChars": row.total_chars,
+            "siteUrl": row.site_url,
         });
         out.push(json!({
             "source": row.source,

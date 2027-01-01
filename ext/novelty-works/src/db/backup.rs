@@ -119,19 +119,20 @@ pub async fn stage_import(picked: &Path) -> Result<PathBuf, String> {
     Ok(pending)
 }
 
-/// Lets the user pick a copy, and puts it in the place of what is open; false when they picked none.
+/// Lets the user pick a copy and stages it, without touching what is open:
+/// nothing when they picked none. The caller stops what is being saved
+/// before [`apply_import`] puts it in place.
 /// # Errors
-/// When it is no database of this app's, or cannot be put in place.
-pub async fn restore() -> Result<bool, String> {
+/// When it is no database of this app's.
+pub async fn pick_and_stage() -> Result<Option<PathBuf>, String> {
     let dir = nsh_core::cache_dir().ok_or_else(|| "cache directory unavailable".to_owned())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let Some(picked) = super::files::pick_file(&dir).await? else {
-        return Ok(false);
+        return Ok(None);
     };
     let staged = stage_import(Path::new(&picked)).await;
     let _ = std::fs::remove_file(&picked);
-    apply_import(&staged?).await?;
-    Ok(true)
+    staged.map(Some)
 }
 
 /// Swaps the staged database in, keeping the previous one as `.bak`.
@@ -143,10 +144,15 @@ pub async fn apply_import(pending: &Path) -> Result<(), String> {
     }
     let db_file = db_path()?;
     let backup = db_file.with_extension("db.bak");
-    if db_file.exists() {
-        std::fs::copy(&db_file, &backup).map_err(|e| e.to_string())?;
-    }
+    // Closed first, so the copy kept aside is the database as it stands,
+    // not one being written under the copy.
     close_pool().await;
+    if db_file.exists()
+        && let Err(e) = std::fs::copy(&db_file, &backup)
+    {
+        let _ = open_default().await;
+        return Err(e.to_string());
+    }
     for suffix in ["-journal", "-wal", "-shm"] {
         let sidecar = PathBuf::from(format!("{}{suffix}", db_file.display()));
         if sidecar.exists() {

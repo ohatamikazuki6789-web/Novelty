@@ -63,6 +63,8 @@ pub struct Novel {
     pub quarter_point: Option<f64>,
     pub general_all_no: Option<i32>,
     pub total_chars: Option<i64>,
+    /// Where the work actually stands, when that is not its site's main host.
+    pub site_url: Option<String>,
     pub added_at: Option<f64>,
     /// The folder of the library it stands in, when it is in one.
     pub folder_id: Option<i32>,

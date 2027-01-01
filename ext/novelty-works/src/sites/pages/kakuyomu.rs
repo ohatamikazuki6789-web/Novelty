@@ -162,12 +162,14 @@ pub fn kakuyomu_parse_toc(html: &str) -> Value {
                 .to_owned();
             if text.is_empty() { None } else { Some(text) }
         });
+        // The date in the contents is the revision mark there is: a text
+        // saved under an older one is asked for again.
         episodes.push(episode_json(
             index,
             title.as_deref(),
             url.as_deref(),
             update.as_deref(),
-            None,
+            update.as_deref(),
         ));
         index += 1;
         pos = search_end.max(idx + 1);

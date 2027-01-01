@@ -2,7 +2,7 @@
 
 pub mod hybrid;
 
-pub use hybrid::{from_hybrid, to_hybrid};
+pub use hybrid::{char_count, from_hybrid, to_hybrid};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Element {

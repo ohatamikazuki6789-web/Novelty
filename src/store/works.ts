@@ -147,6 +147,9 @@ export const extentOf = (work: WorkId, episode: number, setting: TextSetting): E
 /** An open episode as it is read out. */
 export const spokenOf = (work: WorkId, episode: number): string =>
   Reader.spoken(work.source, work.workId, episode);
+/** How many characters an open episode's body has, ruby readings aside. */
+export const charCountOf = (work: WorkId, episode: number): number =>
+  Reader.count(work.source, work.workId, episode);
 
 // ------------------------------------------------ what only the page that asks shows
 
@@ -161,7 +164,7 @@ export const stats = (): Promise<Stats> => Works.stats();
 function backupName(): string {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
-  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v22.db`;
+  return `novelty_backup_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_v23.db`;
 }
 /** Where the copy is; null when the user saved none. */
 export const backUp = async (): Promise<string | null> =>

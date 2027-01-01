@@ -8,7 +8,7 @@ The project stack:
 - **Rust side:** `ext/novelty-works` (the works: sites, database, what is at hand) and `ext/novelty-reader` (an episode set and drawn). TSX asks in `src/store/works.ts` alone, once for each thing to do, and gets what is another for it; `nsh/native-round-trip` holds it to that
 - **Reader rendering:** NSH `Canvas` drawn from what `ext/novelty-reader/src/tategaki` places, with an accessible text view when a screen reader is enabled
 - **Spec oracle:** Lean 4 under `lean/`
-- **Database:** SQLite (schema v22)
+- **Database:** SQLite (schema v23)
 - **Checks:** the hooks of `hk.pkl`: a commit is formatted and linted, a push is built and tested for what it changes; there is no CI. `release.yml` drafts a release by hand
 - **Tasks:** mise
 

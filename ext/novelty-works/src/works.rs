@@ -377,8 +377,15 @@ impl Works {
     /// # Errors
     /// When it is no copy of this app's, or cannot be put in place. What was kept stays then.
     pub async fn restore() -> Result<Option<Changes>, String> {
-        if !db::backup::restore().await? {
+        let Some(staged) = db::backup::pick_and_stage().await? else {
             return Ok(None);
+        };
+        // What is being saved stops here, and work begun before this writes
+        // nothing into the restored database (its epoch is gone).
+        at_hand().quiesce();
+        if let Err(e) = db::backup::apply_import(&staged).await {
+            at_hand().clear();
+            return Err(e);
         }
         at_hand().clear();
         now(

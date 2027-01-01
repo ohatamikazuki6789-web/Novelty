@@ -1,4 +1,4 @@
-//! SQLite persistence (schema v22, compatible with the Flutter Drift database).
+//! SQLite persistence (schema v23, compatible with the Flutter Drift database).
 //!
 //! Queries are typed at compile time by Reylo (`reylo::sql` modules) against the
 //! schema in `reylo/schema.sql` and executed on sqlx's SQLite driver.
@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteExecutor, SqlitePool, SqlitePoolOptions};
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 22;
+pub const CURRENT_SCHEMA_VERSION: i64 = 23;
 
 pub(crate) const SCHEMA: &str = include_str!("../../reylo/schema.sql");
 
@@ -399,7 +399,7 @@ mod db_tests {
     }
 
     #[tokio::test]
-    async fn v19_database_migrates_to_v22_keeping_rows() {
+    async fn v19_database_migrates_to_v23_keeping_rows() {
         let dir = std::env::temp_dir().join(format!("novelty_v19_{}.db", std::process::id()));
         let _ = std::fs::remove_file(&dir);
         let options = SqliteConnectOptions::new()
@@ -434,7 +434,7 @@ PRAGMA user_version = 19;
         .unwrap();
         migrate_and_ensure(&pool, &dir).await.unwrap();
         assert_eq!(user_version(&pool).await.unwrap(), CURRENT_SCHEMA_VERSION);
-        assert_eq!(CURRENT_SCHEMA_VERSION, 22);
+        assert_eq!(CURRENT_SCHEMA_VERSION, 23);
         let columns =
             sqlx::query_scalar::<_, String>("SELECT name FROM pragma_table_info('novels')")
                 .fetch_all(&pool)
@@ -442,6 +442,7 @@ PRAGMA user_version = 19;
                 .unwrap_or_default();
         assert!(!columns.iter().any(|c| c == "general_firstup"));
         assert!(columns.iter().any(|c| c == "total_chars"));
+        assert!(columns.iter().any(|c| c == "site_url"));
         assert!(table_exists(&pool, "library_folders").await);
         let folder_columns = sqlx::query_scalar::<_, String>(
             "SELECT name FROM pragma_table_info('library_entries')",

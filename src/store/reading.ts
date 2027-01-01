@@ -21,16 +21,43 @@ export const leftIn = (work: WorkId, episode: number): number => {
 const END = 0.999;
 
 /** Where reading goes on: the episode opened last, or the next one once that is read to its end. */
+/**
+ * The episode after (or before) `episode` in the contents as known: numbers
+ * may skip, and a skipped number is not an episode. Where the contents are
+ * not known that far, the next number stands in.
+ */
+export const neighborOf = (
+  indexes: readonly number[],
+  episode: number,
+  delta: 1 | -1,
+  total?: number | null,
+): number | null => {
+  const known = [...new Set(indexes)].sort((a, b) => a - b);
+  if (delta > 0) {
+    const next = known.find((index) => index > episode);
+    if (next !== undefined) return next;
+    // Past every known entry: another episode only if the work has more
+    // entries than are known, or nothing of the contents is known at all.
+    if (known.length === 0)
+      return total === null || total === undefined || episode < total ? episode + 1 : null;
+    return total !== null && total !== undefined && known.length < total ? episode + 1 : null;
+  }
+  const before = known.filter((index) => index < episode).at(-1);
+  if (before !== undefined) return before;
+  if (known.length === 0) return episode > 1 ? episode - 1 : null;
+  return episode > (known[0] ?? episode) ? episode - 1 : null;
+};
+
 export const nextPlace = (
   work: WorkId,
   last: number,
   total: Novel["generalAllNo"],
+  indexes: readonly number[] = [],
 ): { episode: number; read: number } => {
   const read = leftIn(work, last);
+  const next = read >= END ? neighborOf(indexes, last, 1, total) : null;
   // shortcut: an episode of one page never counts as read; keep the last page's number when it matters.
-  return read >= END && last < (total ?? 0)
-    ? { episode: last + 1, read: 0 }
-    : { episode: last, read };
+  return next !== null && next !== last ? { episode: next, read: 0 } : { episode: last, read };
 };
 
 /** Whether a short story was left on the way: it is read on from there, and else from its start. */

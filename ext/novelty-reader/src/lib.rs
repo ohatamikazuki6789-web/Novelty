@@ -120,6 +120,15 @@ impl Reader {
     pub fn spoken(source: Source, work_id: String, episode: i32) -> String {
         at(source, work_id, episode).map_or_else(String::new, |text| text.spoken())
     }
+
+    /// How many characters the body of an open episode has, ruby readings
+    /// aside: not the read-out text, which spells the readings out.
+    #[must_use]
+    pub fn count(source: Source, work_id: String, episode: i32) -> i32 {
+        at(source, work_id, episode).map_or(0, |text| {
+            i32::try_from(text.char_count()).unwrap_or(i32::MAX)
+        })
+    }
 }
 
 #[native_module("novelty-reader")]

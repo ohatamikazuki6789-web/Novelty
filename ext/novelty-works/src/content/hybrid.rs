@@ -183,6 +183,30 @@ pub fn from_hybrid(input: &str) -> Result<Vec<Element>, String> {
     Ok(out)
 }
 
+/// How many characters the body itself has: the reading text (`txt`, ruby
+/// bases only, no ruby readings), whitespace aside. A surrogate pair is one.
+#[must_use]
+pub fn char_count(input: &str) -> usize {
+    if let Ok(value) = serde_json::from_str::<Value>(input)
+        && let Some(txt) = value.get("txt").and_then(Value::as_str)
+    {
+        return txt.chars().filter(|c| !c.is_whitespace()).count();
+    }
+    from_hybrid(input).map_or(0, |elements| {
+        elements
+            .iter()
+            .map(|element| match element {
+                Element::Text(text)
+                | Element::Ruby { base: text, .. }
+                | Element::Kenten { base: text, .. } => {
+                    text.chars().filter(|c| !c.is_whitespace()).count()
+                }
+                Element::NewLine => 0,
+            })
+            .sum()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +229,25 @@ mod tests {
         let hybrid = to_hybrid(&elements);
         assert_eq!(from_hybrid(&hybrid).unwrap(), elements);
         assert!(hybrid.contains("\"off\":3"));
+    }
+
+    #[test]
+    fn char_count_is_the_body_not_the_reading() {
+        // Ruby readings and kenten marks are not body characters; neither is
+        // whitespace or a newline. A surrogate pair (𐮷) counts once.
+        let elements = vec![
+            Element::Ruby {
+                base: "漢字".into(),
+                ruby: "かんじ".into(),
+            },
+            Element::Text(" 𐮷".into()),
+            Element::NewLine,
+            Element::Kenten {
+                base: "猫".into(),
+                mark: "﹅".into(),
+            },
+        ];
+        assert_eq!(char_count(&to_hybrid(&elements)), 4);
+        assert_eq!(char_count(""), 0);
     }
 }
